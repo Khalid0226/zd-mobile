@@ -13,6 +13,32 @@ const isSafeMediaValue = (val = "") => {
   );
 };
 
+const deviceUnitSchema = new mongoose.Schema(
+  {
+    unitNumber: {
+      type: Number,
+      required: true,
+      min: 1,
+    },
+    imei1: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    imei2: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    serialNumber: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+  },
+  { _id: false }
+);
+
 const orderItemSchema = new mongoose.Schema(
   {
     productId: {
@@ -69,6 +95,10 @@ const orderItemSchema = new mongoose.Schema(
       required: true,
       min: 0,
       default: 0,
+    },
+    units: {
+      type: [deviceUnitSchema],
+      default: [],
     },
   },
   { _id: false }
@@ -251,7 +281,15 @@ const orderSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    shippedAt: {
+      type: Date,
+      default: null,
+    },
     deliveredAt: {
+      type: Date,
+      default: null,
+    },
+    invoiceSentAt: {
       type: Date,
       default: null,
     },

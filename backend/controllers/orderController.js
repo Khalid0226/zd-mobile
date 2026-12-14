@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
+import { sendInvoiceEmail } from "../utils/sendInvoiceEmail.js";
 
 const toNonNegNumber = (val, fallback = 0) => {
   const num = Number(val);
@@ -42,15 +43,37 @@ const NON_CANCELLABLE_FOR_CUSTOMER = new Set([
   "canceled",
 ]);
 
+const normalizeUnitsForQty = (rawUnits = [], qty = 1, existingUnits = []) => {
+  const safeQty = Math.max(1, toNonNegInt(qty, 1));
+  const incoming = Array.isArray(rawUnits) ? rawUnits : [];
+  const fallback = Array.isArray(existingUnits) ? existingUnits : [];
+
+  const result = [];
+  for (let i = 0; i < safeQty; i += 1) {
+    const src = incoming[i] || fallback[i] || {};
+    result.push({
+      unitNumber: i + 1,
+      imei1: String(src?.imei1 ?? "").trim(),
+      imei2: String(src?.imei2 ?? "").trim(),
+      serialNumber: String(
+        src?.serialNumber ?? src?.serialNo ?? src?.serial ?? ""
+      ).trim(),
+    });
+  }
+  return result;
+};
+
 const toPlainItem = (item = {}) => {
   const obj = item?.toObject ? item.toObject() : item;
+  const qty = Math.max(1, toNonNegInt(obj?.qty ?? obj?.quantity, 1));
   return {
     ...obj,
     color: String(obj?.color || obj?.colour || obj?.selectedColor || "").trim(),
     variant: String(
       obj?.variant || obj?.storage || obj?.ram || obj?.selectedVariant || ""
     ).trim(),
-    qty: Math.max(1, toNonNegInt(obj?.qty ?? obj?.quantity, 1)),
+    qty,
+    units: Array.isArray(obj?.units) ? obj.units : [],
   };
 };
 
@@ -77,6 +100,7 @@ const formatOrderResponse = (ord) => {
           qty,
           price,
           lineTotal,
+          units: Array.isArray(it?.units) ? it.units : [],
         };
       })
     : [];
@@ -88,8 +112,10 @@ const formatOrderResponse = (ord) => {
     total: toNonNegNumber(obj.totalAmount, 0),
     trackingNumber,
     courierPartner,
+    shippedAt: obj.shippedAt || null,
     deliveredAt: obj.deliveredAt || null,
     cancelledAt: obj.cancelledAt || null,
+    invoiceSentAt: obj.invoiceSentAt || null,
   };
 };
 
@@ -720,6 +746,7 @@ export const createOrder = async (req, res) => {
         price,
         mrp,
         lineTotal,
+        units: [],
       });
     }
 
@@ -823,8 +850,10 @@ export const createOrder = async (req, res) => {
           : String(
               body.courierPartner || body.courierName || body.courier || ""
             ).trim(),
+      shippedAt: null,
       deliveredAt: null,
       cancelledAt: null,
+      invoiceSentAt: null,
     });
 
     return res.status(201).json({
@@ -903,6 +932,7 @@ export const updateOrderStatus = async (req, res) => {
       courierPartner,
       courierName,
       courier,
+      items: incomingItems,
     } = req.body || {};
 
     if (!ALLOWED_ORDER_STATUSES.includes(status)) {
@@ -1011,6 +1041,50 @@ export const updateOrderStatus = async (req, res) => {
       });
     }
 
+    // Shipped ke waqt har item ke units (IMEI 1, IMEI 2, Serial No) save karo
+    if (isAdmin && status === "Shipped" && Array.isArray(order.items)) {
+      const reqItemsMap = new Map();
+      if (Array.isArray(incomingItems)) {
+        incomingItems.forEach((inc, idx) => {
+          const keyByPid = extractObjectIdString(inc?.productId);
+          if (keyByPid) {
+            reqItemsMap.set(`${keyByPid}__${idx}`, inc);
+          }
+          reqItemsMap.set(`idx_${idx}`, inc);
+        });
+      }
+
+      order.items = order.items.map((ordItem, idx) => {
+        const plain = toPlainItem(ordItem);
+        const pidStr = extractObjectIdString(plain.productId);
+        const matchedReq =
+          (pidStr && reqItemsMap.get(`${pidStr}__${idx}`)) ||
+          reqItemsMap.get(`idx_${idx}`) ||
+          (Array.isArray(incomingItems)
+            ? incomingItems.find(
+                (it) =>
+                  extractObjectIdString(it?.productId) &&
+                  extractObjectIdString(it?.productId) === pidStr
+              )
+            : null);
+
+        const nextUnits = normalizeUnitsForQty(
+          matchedReq?.units,
+          plain.qty,
+          plain.units
+        );
+
+        return {
+          ...plain,
+          units: nextUnits,
+        };
+      });
+
+      if (typeof order.markModified === "function") {
+        order.markModified("items");
+      }
+    }
+
     if (!wasAlreadyCancelled && status === "Cancelled") {
       await restoreStockForOrder(order);
     }
@@ -1032,6 +1106,10 @@ export const updateOrderStatus = async (req, res) => {
       }
     }
 
+    if (status === "Shipped") {
+      order.shippedAt = order.shippedAt || new Date();
+    }
+
     if (status === "Delivered") {
       order.deliveredAt = order.deliveredAt || new Date();
       order.cancelledAt = null;
@@ -1048,12 +1126,30 @@ export const updateOrderStatus = async (req, res) => {
       order.deliveredAt = null;
     }
 
-    const updatedOrder = await order.save();
+    let updatedOrder = await order.save();
+
+    let invoiceEmailResult = null;
+    if (status === "Delivered" && !updatedOrder.invoiceSentAt) {
+      try {
+        invoiceEmailResult = await sendInvoiceEmail(updatedOrder);
+        if (invoiceEmailResult?.sent) {
+          updatedOrder.invoiceSentAt = new Date();
+          updatedOrder = await updatedOrder.save();
+        }
+      } catch (mailErr) {
+        console.error("sendInvoiceEmail failed:", mailErr);
+        invoiceEmailResult = {
+          sent: false,
+          error: mailErr?.message || "Invoice email send failed",
+        };
+      }
+    }
 
     return res.status(200).json({
       ok: true,
       message: "Order status updated",
       order: formatOrderResponse(updatedOrder),
+      invoiceEmail: invoiceEmailResult,
     });
   } catch (error) {
     console.error("updateOrderStatus error:", error);
