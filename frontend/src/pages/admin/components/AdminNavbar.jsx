@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Menu,
@@ -6,6 +6,8 @@ import {
   Bell,
   AlertTriangle,
   ShoppingBag,
+  CheckCheck,
+  RefreshCw,
 } from "lucide-react";
 import api from "../../../api/axios";
 import {
@@ -13,31 +15,163 @@ import {
   getStoredOrders,
 } from "../../../utils/storeStorage";
 
+const SEEN_ALERTS_KEY = "zd_admin_seen_alerts_v1";
+
+const readSeenSignature = () => {
+  try {
+    return sessionStorage.getItem(SEEN_ALERTS_KEY) || "";
+  } catch {
+    return "";
+  }
+};
+
+const writeSeenSignature = (sig) => {
+  try {
+    sessionStorage.setItem(SEEN_ALERTS_KEY, sig);
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
 const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
   const navigate = useNavigate();
+  const dropdownRef = useRef(null);
+
   const [logoError, setLogoError] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [loadingAlerts, setLoadingAlerts] = useState(false);
+  const [seenSignature, setSeenSignature] = useState(() => readSeenSignature());
 
-  const lowStockCount = useMemo(() => {
+  const initialCounts = useMemo(() => {
+    let lowStock = 0;
+    let outOfStock = 0;
+    let pendingOrders = 0;
+
     try {
       const products = getStoredProducts() || [];
-      return products.filter((p) => Number(p.stock ?? 10) <= 3).length;
+      lowStock = products.filter((p) => {
+        const s = Number(p?.stock ?? 0);
+        return s > 0 && s <= 3;
+      }).length;
+      outOfStock = products.filter((p) => Number(p?.stock ?? 0) <= 0).length;
     } catch {
-      return 0;
+      lowStock = 0;
+      outOfStock = 0;
     }
-  }, []);
 
-  const pendingOrdersCount = useMemo(() => {
     try {
       const orders = getStoredOrders() || [];
-      return orders.filter((o) => (o.status || "Pending") === "Pending").length;
+      pendingOrders = orders.filter(
+        (o) => String(o?.status || "Pending").toLowerCase() === "pending"
+      ).length;
     } catch {
-      return 0;
+      pendingOrders = 0;
+    }
+
+    return { lowStock, outOfStock, pendingOrders };
+  }, []);
+
+  const [counts, setCounts] = useState(initialCounts);
+
+  const fetchLiveAlerts = useCallback(async ({ showSpinner = false } = {}) => {
+    if (showSpinner) setLoadingAlerts(true);
+    try {
+      const [ordersRes, productsRes] = await Promise.allSettled([
+        api.get("/admin/orders", { params: { _t: Date.now() } }),
+        api.get("/admin/products", { params: { _t: Date.now() } }),
+      ]);
+
+      setCounts((prev) => {
+        let nextPending = prev.pendingOrders;
+        let nextLowStock = prev.lowStock;
+        let nextOutOfStock = prev.outOfStock;
+
+        if (ordersRes.status === "fulfilled") {
+          const rawOrders = ordersRes.value?.data;
+          const ordersList = Array.isArray(rawOrders?.orders)
+            ? rawOrders.orders
+            : Array.isArray(rawOrders)
+            ? rawOrders
+            : null;
+
+          if (ordersList) {
+            nextPending = ordersList.filter(
+              (o) => String(o?.status || "Pending").toLowerCase() === "pending"
+            ).length;
+          }
+        }
+
+        if (productsRes.status === "fulfilled") {
+          const rawProducts = productsRes.value?.data;
+          const productsList = Array.isArray(rawProducts?.products)
+            ? rawProducts.products
+            : Array.isArray(rawProducts)
+            ? rawProducts
+            : null;
+
+          if (productsList) {
+            nextLowStock = productsList.filter((p) => {
+              const s = Number(p?.stock ?? 0);
+              return s > 0 && s <= 3;
+            }).length;
+            nextOutOfStock = productsList.filter(
+              (p) => Number(p?.stock ?? 0) <= 0
+            ).length;
+          }
+        }
+
+        return {
+          pendingOrders: nextPending,
+          lowStock: nextLowStock,
+          outOfStock: nextOutOfStock,
+        };
+      });
+    } catch {
+      // Keep existing cached/fallback counts on transient errors
+    } finally {
+      if (showSpinner) setLoadingAlerts(false);
     }
   }, []);
 
-  const totalAlerts = lowStockCount + pendingOrdersCount;
+  useEffect(() => {
+    fetchLiveAlerts();
+
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        fetchLiveAlerts();
+      }
+    };
+
+    window.addEventListener("focus", onVisibilityOrFocus);
+    document.addEventListener("visibilitychange", onVisibilityOrFocus);
+
+    return () => {
+      window.removeEventListener("focus", onVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
+    };
+  }, [fetchLiveAlerts]);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    fetchLiveAlerts();
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setNotifOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [notifOpen, fetchLiveAlerts]);
+
+  const stockAlertsCount = counts.lowStock + counts.outOfStock;
+  const totalAlerts = counts.pendingOrders + stockAlertsCount;
+  const currentSignature = `${counts.pendingOrders}:${counts.lowStock}:${counts.outOfStock}`;
+  const hasUnread = totalAlerts > 0 && seenSignature !== currentSignature;
+
+  const handleMarkAllRead = () => {
+    setSeenSignature(currentSignature);
+    writeSeenSignature(currentSignature);
+  };
 
   const handleAdminLogout = async () => {
     if (loggingOut) return;
@@ -92,17 +226,18 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
       </div>
 
       <div className="flex items-center gap-2 sm:gap-2.5">
-        <div className="relative">
+        <div ref={dropdownRef} className="relative">
           <button
             type="button"
             onClick={() => setNotifOpen((prev) => !prev)}
             className="relative p-2 rounded-lg bg-white/10 hover:bg-white/20 text-gray-200 hover:text-white transition cursor-pointer"
             aria-label="Notifications"
+            aria-expanded={notifOpen}
           >
             <Bell className="w-5 h-5" />
-            {totalAlerts > 0 && (
+            {hasUnread && (
               <span className="-top-1 -right-1 absolute min-w-[18px] h-[18px] px-1 rounded-full bg-orange-500 text-white text-[10px] font-black flex items-center justify-center">
-                {totalAlerts}
+                {totalAlerts > 99 ? "99+" : totalAlerts}
               </span>
             )}
           </button>
@@ -113,23 +248,56 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
                 onClick={() => setNotifOpen(false)}
                 className="fixed inset-0 z-30"
               />
-              <div className="absolute right-0 mt-2 w-72 bg-white text-gray-900 rounded-xl border border-gray-200 shadow-xl p-3 z-40 space-y-2">
-                <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-gray-500">
-                    Store Alerts
-                  </span>
-                  <span className="text-[11px] font-bold text-orange-600">
-                    {totalAlerts} active
-                  </span>
+              <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-auto mt-2 sm:w-80 bg-white text-gray-900 rounded-xl border border-gray-200 shadow-xl p-3 z-40 space-y-2">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-gray-100">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-gray-500">
+                      Store Alerts
+                    </span>
+                    <span className="text-[11px] font-bold text-orange-600">
+                      ({totalAlerts} active)
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => fetchLiveAlerts({ showSpinner: true })}
+                      disabled={loadingAlerts}
+                      className="p-1 rounded-md text-gray-500 hover:text-orange-600 hover:bg-gray-100 disabled:opacity-50 transition cursor-pointer"
+                      title="Refresh alerts"
+                      aria-label="Refresh alerts"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${
+                          loadingAlerts ? "animate-spin" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {hasUnread && (
+                      <button
+                        type="button"
+                        onClick={handleMarkAllRead}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md cursor-pointer"
+                      >
+                        <CheckCheck className="w-3 h-3" />
+                        Mark read
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <Link
                   to="/admin/orders"
-                  onClick={() => setNotifOpen(false)}
+                  onClick={() => {
+                    handleMarkAllRead();
+                    setNotifOpen(false);
+                  }}
                   className="flex items-center justify-between p-2.5 rounded-lg hover:bg-gray-50 transition"
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+                    <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
                       <ShoppingBag className="w-4 h-4" />
                     </span>
                     <div>
@@ -141,33 +309,44 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs font-black text-amber-600">
-                    {pendingOrdersCount}
+                  <span className="text-xs font-black text-amber-600 tabular-nums">
+                    {counts.pendingOrders}
                   </span>
                 </Link>
 
                 <Link
                   to="/admin/products"
-                  onClick={() => setNotifOpen(false)}
+                  onClick={() => {
+                    handleMarkAllRead();
+                    setNotifOpen(false);
+                  }}
                   className="flex items-center justify-between p-2.5 rounded-lg hover:bg-gray-50 transition"
                 >
                   <div className="flex items-center gap-2.5">
-                    <span className="w-8 h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center">
+                    <span className="w-8 h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center shrink-0">
                       <AlertTriangle className="w-4 h-4" />
                     </span>
                     <div>
                       <p className="text-xs font-bold text-gray-900">
-                        Low Stock (&le;3)
+                        Stock Alerts (&le;3 / Out)
                       </p>
                       <p className="text-[11px] text-gray-500">
-                        Items running low
+                        {counts.outOfStock > 0
+                          ? `${counts.outOfStock} out of stock, ${counts.lowStock} low`
+                          : "Items running low"}
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs font-black text-red-600">
-                    {lowStockCount}
+                  <span className="text-xs font-black text-red-600 tabular-nums">
+                    {stockAlertsCount}
                   </span>
                 </Link>
+
+                {totalAlerts === 0 && (
+                  <p className="text-[11px] text-center text-gray-400 py-1">
+                    Sab normal hai—koi pending order ya stock alert nahi hai.
+                  </p>
+                )}
               </div>
             </>
           )}
