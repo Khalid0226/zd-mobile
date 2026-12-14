@@ -357,7 +357,17 @@ export const getProducts = async (req, res) => {
       ];
     }
 
-    const products = await Product.find(filter).sort({ createdAt: -1 }).lean();
+    const queryStart = Date.now();
+    const products = await Product.find(filter)
+      .sort({ createdAt: -1 })
+      .maxTimeMS(25000)
+      .lean();
+    console.log(
+      `[ProductController] getProducts count=${products.length} dbQueryMs=${
+        Date.now() - queryStart
+      }`
+    );
+
     return res.status(200).json({
       ok: true,
       products,
@@ -381,7 +391,7 @@ export const getProductById = async (req, res) => {
       });
     }
 
-    const product = await Product.findById(id).lean();
+    const product = await Product.findById(id).maxTimeMS(25000).lean();
     if (!product) {
       return res.status(404).json({
         ok: false,
@@ -404,7 +414,17 @@ export const getProductById = async (req, res) => {
 // GET /api/admin/products (Admin catalog)
 export const getAdminProducts = async (req, res) => {
   try {
-    const products = await Product.find().sort({ createdAt: -1 }).lean();
+    const queryStart = Date.now();
+    const products = await Product.find()
+      .sort({ createdAt: -1 })
+      .maxTimeMS(25000)
+      .lean();
+    console.log(
+      `[ProductController] getAdminProducts count=${products.length} dbQueryMs=${
+        Date.now() - queryStart
+      }`
+    );
+
     return res.status(200).json({
       ok: true,
       products,
