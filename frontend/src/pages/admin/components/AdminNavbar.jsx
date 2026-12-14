@@ -16,6 +16,7 @@ import {
 } from "../../../utils/storeStorage";
 
 const SEEN_ALERTS_KEY = "zd_admin_seen_alerts_v1";
+const STORE_SYNC_EVENT = "zd:store-data-updated";
 
 // Jab tak order "Shipped" (ya Delivered / Cancelled) na ho, tab tak notification badge active rahega
 const PRE_SHIPPED_ORDER_STATUSES = new Set([
@@ -63,7 +64,7 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
   const [loadingAlerts, setLoadingAlerts] = useState(false);
   const [seenSignature, setSeenSignature] = useState(() => readSeenSignature());
 
-  const initialCounts = useMemo(() => {
+  const computeCountsFromLocalStorage = useCallback(() => {
     let lowStock = 0;
     let outOfStock = 0;
     let unshippedOrders = 0;
@@ -89,6 +90,11 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
 
     return { lowStock, outOfStock, unshippedOrders };
   }, []);
+
+  const initialCounts = useMemo(
+    () => computeCountsFromLocalStorage(),
+    [computeCountsFromLocalStorage]
+  );
 
   const [counts, setCounts] = useState(initialCounts);
 
@@ -153,20 +159,36 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
   useEffect(() => {
     fetchLiveAlerts();
 
+    const handleInstantSync = () => {
+      setCounts(computeCountsFromLocalStorage());
+      fetchLiveAlerts();
+    };
+
     const onVisibilityOrFocus = () => {
       if (document.visibilityState === "visible") {
         fetchLiveAlerts();
       }
     };
 
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchLiveAlerts();
+      }
+    }, 8000);
+
+    window.addEventListener(STORE_SYNC_EVENT, handleInstantSync);
+    window.addEventListener("storage", handleInstantSync);
     window.addEventListener("focus", onVisibilityOrFocus);
     document.addEventListener("visibilitychange", onVisibilityOrFocus);
 
     return () => {
+      window.clearInterval(pollInterval);
+      window.removeEventListener(STORE_SYNC_EVENT, handleInstantSync);
+      window.removeEventListener("storage", handleInstantSync);
       window.removeEventListener("focus", onVisibilityOrFocus);
       document.removeEventListener("visibilitychange", onVisibilityOrFocus);
     };
-  }, [fetchLiveAlerts]);
+  }, [fetchLiveAlerts, computeCountsFromLocalStorage]);
 
   useEffect(() => {
     if (!notifOpen) return;
