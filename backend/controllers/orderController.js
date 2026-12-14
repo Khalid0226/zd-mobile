@@ -88,6 +88,8 @@ const formatOrderResponse = (ord) => {
     total: toNonNegNumber(obj.totalAmount, 0),
     trackingNumber,
     courierPartner,
+    deliveredAt: obj.deliveredAt || null,
+    cancelledAt: obj.cancelledAt || null,
   };
 };
 
@@ -821,6 +823,8 @@ export const createOrder = async (req, res) => {
           : String(
               body.courierPartner || body.courierName || body.courier || ""
             ).trim(),
+      deliveredAt: null,
+      cancelledAt: null,
     });
 
     return res.status(201).json({
@@ -1028,14 +1032,20 @@ export const updateOrderStatus = async (req, res) => {
       }
     }
 
-    if (status === "Cancelled") {
+    if (status === "Delivered") {
+      order.deliveredAt = order.deliveredAt || new Date();
+      order.cancelledAt = null;
+      order.cancelReason = "";
+    } else if (status === "Cancelled") {
       if (cleanReason) {
         order.cancelReason = cleanReason;
       }
       order.cancelledAt = order.cancelledAt || new Date();
+      order.deliveredAt = null;
     } else {
       order.cancelReason = "";
       order.cancelledAt = null;
+      order.deliveredAt = null;
     }
 
     const updatedOrder = await order.save();
