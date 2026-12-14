@@ -1,5 +1,3 @@
-import nodemailer from "nodemailer";
-
 const escapeHtml = (val = "") =>
   String(val ?? "")
     .replace(/&/g, "&amp;")
@@ -13,22 +11,19 @@ const formatINR = (num = 0) =>
     maximumFractionDigits: 2,
   })}`;
 
-const createBrevoTransporter = () => {
-  const host = String(process.env.BREVO_SMTP_HOST || "smtp-relay.brevo.com").trim();
-  const port = Number(process.env.BREVO_SMTP_PORT || 587);
-  const user = String(process.env.BREVO_SMTP_USER || "").trim();
-  const pass = String(process.env.BREVO_SMTP_PASS || "").trim();
-
-  if (!user || !pass) {
-    throw new Error("BREVO_SMTP_USER ya BREVO_SMTP_PASS missing hai");
+const parseSender = (rawFrom = "") => {
+  const clean = String(rawFrom || "").trim();
+  const match = clean.match(/^(?:"?([^"<]+)"?\s*)?<([^>]+)>$/);
+  if (match) {
+    return {
+      name: (match[1] || "ZD Mobile & Accessories").trim(),
+      email: (match[2] || "zdmobile.info@gmail.com").trim(),
+    };
   }
-
-  return nodemailer.createTransport({
-    host,
-    port,
-    secure: port === 465,
-    auth: { user, pass },
-  });
+  return {
+    name: "ZD Mobile & Accessories",
+    email: clean || "zdmobile.info@gmail.com",
+  };
 };
 
 export const sendInvoiceEmail = async (orderDoc) => {
@@ -43,11 +38,12 @@ export const sendInvoiceEmail = async (orderDoc) => {
     };
   }
 
-  const transporter = createBrevoTransporter();
-  const fromAddress =
-    String(process.env.MAIL_FROM || "").trim() ||
-    '"ZD Mobile & Accessories" <no-reply@zdmobiles.com>';
+  const apiKey = String(process.env.BREVO_API_KEY || "").trim();
+  if (!apiKey) {
+    throw new Error("BREVO_API_KEY missing hai");
+  }
 
+  const sender = parseSender(process.env.MAIL_FROM);
   const items = Array.isArray(order.items) ? order.items : [];
 
   const itemsHtml = items
@@ -97,7 +93,7 @@ export const sendInvoiceEmail = async (orderDoc) => {
     ? new Date(order.deliveredAt).toLocaleString("en-IN")
     : new Date().toLocaleString("en-IN");
 
-  const html = `
+  const htmlContent = `
     <div style="font-family:Arial,sans-serif;max-width:680px;margin:0 auto;color:#111827;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;">
       <div style="background:#111827;color:#ffffff;padding:18px 22px;">
         <h2 style="margin:0;font-size:20px;">ZD Mobile & Accessories — Invoice</h2>
@@ -132,12 +128,30 @@ export const sendInvoiceEmail = async (orderDoc) => {
     </div>
   `;
 
-  await transporter.sendMail({
-    from: fromAddress,
-    to: toEmail,
-    subject: `Invoice for Order #${order.orderNumber || order._id} — ZD Mobile & Accessories`,
-    html,
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/json",
+      "api-key": apiKey,
+    },
+    body: JSON.stringify({
+      sender,
+      to: [
+        {
+          email: toEmail,
+          name: String(order.customerName || "Customer").trim(),
+        },
+      ],
+      subject: `Invoice for Order #${order.orderNumber || order._id} — ZD Mobile & Accessories`,
+      htmlContent,
+    }),
   });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Brevo API error (${res.status}): ${errText}`);
+  }
 
   return { sent: true };
 };
