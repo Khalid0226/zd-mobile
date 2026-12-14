@@ -17,7 +17,7 @@ import {
 
 const SEEN_ALERTS_KEY = "zd_admin_seen_alerts_v1";
 
-// Jab tak order "Shipped" (ya Delivered / Cancelled) na ho, tab tak notification active rahegi
+// Jab tak order "Shipped" (ya Delivered / Cancelled) na ho, tab tak notification badge active rahega
 const PRE_SHIPPED_ORDER_STATUSES = new Set([
   "pending",
   "confirmed",
@@ -181,12 +181,15 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
 
   const stockAlertsCount = counts.lowStock + counts.outOfStock;
   const totalAlerts = counts.unshippedOrders + stockAlertsCount;
-  const currentSignature = `${counts.unshippedOrders}:${counts.lowStock}:${counts.outOfStock}`;
-  const hasUnread = totalAlerts > 0 && seenSignature !== currentSignature;
 
-  const handleMarkAllRead = () => {
-    setSeenSignature(currentSignature);
-    writeSeenSignature(currentSignature);
+  // Unshipped orders ka badge status "Shipped" hone tak hamesha dikhega
+  const stockSignature = `${counts.lowStock}:${counts.outOfStock}`;
+  const hasUnreadStock = stockAlertsCount > 0 && seenSignature !== stockSignature;
+  const showBadge = counts.unshippedOrders > 0 || hasUnreadStock;
+
+  const handleMarkStockRead = () => {
+    setSeenSignature(stockSignature);
+    writeSeenSignature(stockSignature);
   };
 
   const handleAdminLogout = async () => {
@@ -251,7 +254,7 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
             aria-expanded={notifOpen}
           >
             <Bell className="w-5 h-5" />
-            {hasUnread && (
+            {showBadge && (
               <span className="-top-1 -right-1 absolute min-w-[18px] h-[18px] px-1 rounded-full bg-orange-500 text-white text-[10px] font-black flex items-center justify-center">
                 {totalAlerts > 99 ? "99+" : totalAlerts}
               </span>
@@ -291,14 +294,14 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
                       />
                     </button>
 
-                    {hasUnread && (
+                    {hasUnreadStock && (
                       <button
                         type="button"
-                        onClick={handleMarkAllRead}
+                        onClick={handleMarkStockRead}
                         className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md cursor-pointer"
                       >
                         <CheckCheck className="w-3 h-3" />
-                        Mark read
+                        Mark stock read
                       </button>
                     )}
                   </div>
@@ -306,10 +309,7 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
 
                 <Link
                   to="/admin/orders"
-                  onClick={() => {
-                    handleMarkAllRead();
-                    setNotifOpen(false);
-                  }}
+                  onClick={() => setNotifOpen(false)}
                   className="flex items-center justify-between p-2.5 rounded-lg hover:bg-gray-50 transition"
                 >
                   <div className="flex items-center gap-2.5">
@@ -333,7 +333,7 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
                 <Link
                   to="/admin/products"
                   onClick={() => {
-                    handleMarkAllRead();
+                    handleMarkStockRead();
                     setNotifOpen(false);
                   }}
                   className="flex items-center justify-between p-2.5 rounded-lg hover:bg-gray-50 transition"
