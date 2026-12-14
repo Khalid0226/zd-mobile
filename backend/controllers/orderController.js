@@ -857,7 +857,7 @@ export const getMyOrders = async (req, res) => {
 
     const orders =
       orConditions.length > 0
-        ? await Order.find({ $or: orConditions }).sort({ createdAt: -1 })
+        ? await Order.find({ $or: orConditions }).sort({ createdAt: -1 }).lean()
         : [];
 
     return res.status(200).json({
@@ -875,7 +875,7 @@ export const getMyOrders = async (req, res) => {
 // GET /api/orders (Admin)
 export const getAllOrders = async (req, res) => {
   try {
-    const orders = await Order.find().sort({ createdAt: -1 });
+    const orders = await Order.find().sort({ createdAt: -1 }).lean();
     return res.status(200).json({
       ok: true,
       orders: orders.map(formatOrderResponse),
