@@ -31,6 +31,17 @@ const isProd = process.env.NODE_ENV === "production";
 
 app.set("trust proxy", 1);
 
+// Track /api/products duration in server logs
+app.use("/api/products", (req, res, next) => {
+  const start = Date.now();
+  res.on("finish", () => {
+    console.log(
+      `[GET/API] ${req.originalUrl} -> ${res.statusCode} in ${Date.now() - start}ms`
+    );
+  });
+  next();
+});
+
 const envOrigins = String(process.env.CLIENT_URL || "")
   .split(",")
   .map((o) => o.trim().replace(/\/+$/, ""))
@@ -121,6 +132,9 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
+
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;

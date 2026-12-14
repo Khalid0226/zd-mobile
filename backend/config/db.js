@@ -4,6 +4,7 @@ const connectDB = async () => {
   try {
     const conn = await mongoose.connect(process.env.MONGO_URI, {
       serverSelectionTimeoutMS: 8000,
+      socketTimeoutMS: 25000,
       maxPoolSize: 10,
     });
     console.log(`MongoDB Atlas Connected: ${conn.connection.host}`);
