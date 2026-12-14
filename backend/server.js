@@ -62,6 +62,8 @@ const sessionConfig = {
   secret: process.env.SESSION_SECRET || "dev_only_change_in_prod",
   resave: false,
   saveUninitialized: false,
+  rolling: false,
+  proxy: isProd,
   cookie: {
     httpOnly: true,
     sameSite: isProd ? "none" : "lax",
@@ -71,17 +73,30 @@ const sessionConfig = {
 };
 
 if (process.env.MONGO_URI) {
-  sessionConfig.store = MongoStore.create({
+  const store = MongoStore.create({
     mongoUrl: process.env.MONGO_URI,
     collectionName: "sessions",
     ttl: 7 * 24 * 60 * 60,
+    touchAfter: 24 * 3600,
   });
+
+  if (typeof store.on === "function") {
+    store.on("error", (err) => {
+      console.error("Session store error:", err?.message || err);
+    });
+  }
+
+  sessionConfig.store = store;
 }
 
 app.use(session(sessionConfig));
 
 app.get("/", (req, res) => {
   res.json({ ok: true, message: "ZD Mobile & Accessories API is running" });
+});
+
+app.get("/api/health", (req, res) => {
+  res.json({ ok: true, status: "healthy" });
 });
 
 app.use("/api/auth", authRoutes);
