@@ -577,31 +577,27 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
             size: A4 portrait;
             margin: 10mm;
           }
-          html, body {
+          html,
+          body,
+          #root {
             background: #ffffff !important;
             margin: 0 !important;
             padding: 0 !important;
             height: auto !important;
             overflow: visible !important;
           }
-          body > * {
+          .zd-orders-page-shell,
+          .zd-no-print {
             display: none !important;
           }
-          body > #root,
-          body > #root * {
-            visibility: hidden !important;
-          }
-          .zd-invoice-print-modal,
-          .zd-invoice-print-modal * {
-            visibility: visible !important;
-          }
           .zd-invoice-print-modal {
-            display: block !important;
             position: static !important;
             inset: auto !important;
             background: #ffffff !important;
+            backdrop-filter: none !important;
             padding: 0 !important;
             margin: 0 !important;
+            display: block !important;
             overflow: visible !important;
           }
           .zd-invoice-print-sheet {
@@ -611,23 +607,19 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
             max-height: none !important;
             height: auto !important;
             overflow: visible !important;
-            border: 1px solid #d1d5db !important;
-            border-radius: 8px !important;
             box-shadow: none !important;
+            border: 1px solid #cbd5e1 !important;
+            border-radius: 10px !important;
           }
           .zd-invoice-print-body {
             overflow: visible !important;
             max-height: none !important;
             height: auto !important;
-            padding: 12px 16px !important;
-          }
-          .zd-no-print {
-            display: none !important;
           }
         }
       `}</style>
 
-      <div className="max-w-[1320px] mx-auto px-3 sm:px-6 lg:px-8 space-y-6">
+      <div className="zd-orders-page-shell max-w-[1320px] mx-auto px-3 sm:px-6 lg:px-8 space-y-6">
         <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-6 shadow-xs space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
