@@ -349,11 +349,15 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
       const courierMatch = String(order.courierPartner || "")
         .toLowerCase()
         .includes(q);
+      const isOrderDelivered =
+        String(order.status || "").trim().toLowerCase() === "delivered";
+
       const itemMatch = (order.items || []).some((item) => {
         const titleHit = String(item.title || "")
           .toLowerCase()
           .includes(q);
         const unitHit =
+          isOrderDelivered &&
           Array.isArray(item.units) &&
           item.units.some(
             (u) =>
@@ -567,6 +571,62 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
 
   return (
     <div className="bg-gray-100 min-h-screen py-6 sm:py-8">
+      <style>{`
+        @media print {
+          @page {
+            size: A4 portrait;
+            margin: 10mm;
+          }
+          html, body {
+            background: #ffffff !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            height: auto !important;
+            overflow: visible !important;
+          }
+          body > * {
+            display: none !important;
+          }
+          body > #root,
+          body > #root * {
+            visibility: hidden !important;
+          }
+          .zd-invoice-print-modal,
+          .zd-invoice-print-modal * {
+            visibility: visible !important;
+          }
+          .zd-invoice-print-modal {
+            display: block !important;
+            position: static !important;
+            inset: auto !important;
+            background: #ffffff !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            overflow: visible !important;
+          }
+          .zd-invoice-print-sheet {
+            position: static !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            max-height: none !important;
+            height: auto !important;
+            overflow: visible !important;
+            border: 1px solid #d1d5db !important;
+            border-radius: 8px !important;
+            box-shadow: none !important;
+          }
+          .zd-invoice-print-body {
+            overflow: visible !important;
+            max-height: none !important;
+            height: auto !important;
+            padding: 12px 16px !important;
+          }
+          .zd-no-print {
+            display: none !important;
+          }
+        }
+      `}</style>
+
       <div className="max-w-[1320px] mx-auto px-3 sm:px-6 lg:px-8 space-y-6">
         <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-6 shadow-xs space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -754,7 +814,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                         type="button"
                         disabled={!isDelivered}
                         onClick={() => handleOpenBill(order)}
-                        className={`inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg transition print:hidden ${
+                        className={`inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg transition ${
                           isDelivered
                             ? "bg-white/15 hover:bg-white/25 text-white cursor-pointer"
                             : "bg-white/5 text-gray-400 border border-white/10 cursor-not-allowed opacity-65"
@@ -776,7 +836,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       <button
                         type="button"
                         onClick={() => handleReorderClick(order.items)}
-                        className="inline-flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg transition cursor-pointer print:hidden"
+                        className="inline-flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg transition cursor-pointer"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         Reorder
@@ -979,7 +1039,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                               </div>
                             </div>
 
-                            {itemUnits.length > 0 && (
+                            {isDelivered && itemUnits.length > 0 && (
                               <div className="rounded-lg bg-white border border-gray-200 px-3 py-2 text-[11px] space-y-1">
                                 <p className="text-[10px] font-extrabold uppercase tracking-wider text-gray-500">
                                   Device IMEI &amp; Serial Details
@@ -1102,7 +1162,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       )}
 
                       {!isCancelled && !isDelivered && (
-                        <div className="pt-1 space-y-1.5 print:hidden">
+                        <div className="pt-1 space-y-1.5">
                           <button
                             type="button"
                             disabled={!canCancel}
@@ -1139,11 +1199,11 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
           "delivered" && (
           <div
             onClick={() => setInvoiceOrder(null)}
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
+            className="zd-invoice-print-modal fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="bg-white w-full max-w-2xl max-h-[90vh] rounded-2xl border border-gray-200 shadow-2xl flex flex-col overflow-hidden"
+              className="zd-invoice-print-sheet bg-white w-full max-w-2xl max-h-[90vh] rounded-2xl border border-gray-200 shadow-2xl flex flex-col overflow-hidden"
             >
               <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
                 <div>
@@ -1157,14 +1217,14 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                 <button
                   type="button"
                   onClick={() => setInvoiceOrder(null)}
-                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                  className="zd-no-print p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
                   aria-label="Close invoice modal"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-gray-800 flex-1">
+              <div className="zd-invoice-print-body p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-gray-800 flex-1">
                 <div className="flex flex-wrap justify-between gap-2 bg-gray-50 border border-gray-200 rounded-xl p-3.5 text-xs">
                   <div>
                     <p className="font-bold text-gray-900">
@@ -1198,7 +1258,8 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                               {[it.brand, it.variant, it.color]
                                 .filter(Boolean)
                                 .join(" • ")}{" "}
-                              • Qty: {qty} × ₹{price.toLocaleString("en-IN")}
+                              &bull; Qty: {qty} &times; ₹
+                              {price.toLocaleString("en-IN")}
                             </p>
                           </div>
                           <p className="font-black text-gray-900 tabular-nums">
@@ -1237,7 +1298,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                 </div>
               </div>
 
-              <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2.5 shrink-0">
+              <div className="zd-no-print px-5 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setInvoiceOrder(null)}

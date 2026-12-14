@@ -87,6 +87,12 @@ const formatOrderResponse = (ord) => {
     ? ""
     : String(obj.courierPartner || obj.courierName || obj.courier || "").trim();
 
+  const statusLower = String(obj.status || "").toLowerCase().trim();
+  const canShowDeviceUnits =
+    statusLower === "delivered" ||
+    statusLower === "picked up" ||
+    statusLower === "picked_up";
+
   const formattedItems = Array.isArray(obj.items)
     ? obj.items.map((it) => {
         const qty = Math.max(1, toNonNegInt(it?.qty, 1));
@@ -100,7 +106,7 @@ const formatOrderResponse = (ord) => {
           qty,
           price,
           lineTotal,
-          units: Array.isArray(it?.units) ? it.units : [],
+          units: canShowDeviceUnits && Array.isArray(it?.units) ? it.units : [],
         };
       })
     : [];
