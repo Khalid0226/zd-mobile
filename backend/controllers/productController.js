@@ -286,7 +286,11 @@ const buildProductPayload = (body = {}) => {
   );
   const camera = String(body.camera ?? rawSpecs.camera ?? "").trim();
   const displayPixel = String(
-    body.displayPixel ?? rawSpecs.displayPixel ?? rawSpecs.pixel ?? rawSpecs.resolution ?? ""
+    body.displayPixel ??
+      rawSpecs.displayPixel ??
+      rawSpecs.pixel ??
+      rawSpecs.resolution ??
+      ""
   ).trim();
 
   const mergedSpecs = {
