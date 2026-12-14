@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   Truck,
   Store,
+  Smartphone,
 } from "lucide-react";
 import api from "../../../api/axios";
 import {
@@ -37,6 +38,7 @@ const ORDER_STATUSES = [
 ];
 
 const OUT_FOR_DELIVERY_STATUS = "Out for Delivery";
+const SHIPPED_STATUS = "Shipped";
 
 const isLockedOrderStatus = (status) => {
   const normalized = String(status || "").trim().toLowerCase();
@@ -52,6 +54,22 @@ const getOrderId = (ord, idx) =>
   String(ord?.orderNumber || ord?.id || ord?._id || `ord_${idx + 1}`);
 
 const getOrderDbId = (ord) => (ord?._id ? String(ord._id) : "");
+
+const buildUnitsDraft = (rawUnits = [], qty = 1) => {
+  const safeQty = Math.max(1, Math.floor(toSafeNumber(qty, 1) || 1));
+  const list = Array.isArray(rawUnits) ? rawUnits : [];
+  return Array.from({ length: safeQty }, (_, i) => {
+    const existing = list[i] || {};
+    return {
+      unitNumber: i + 1,
+      imei1: String(existing?.imei1 ?? "").trim(),
+      imei2: String(existing?.imei2 ?? "").trim(),
+      serialNumber: String(
+        existing?.serialNumber ?? existing?.serialNo ?? existing?.serial ?? ""
+      ).trim(),
+    };
+  });
+};
 
 const isPickupOrder = (ord) => {
   const mode = String(ord?.fulfillmentMode || "").trim().toLowerCase();
@@ -212,6 +230,9 @@ const getCustomerInfo = (ord, idx) => {
     "cancelReason",
     "cancellationReason",
     "cancelledAt",
+    "shippedAt",
+    "deliveredAt",
+    "invoiceSentAt",
     "trackingNumber",
     "trackingNo",
     "awbNumber",
@@ -310,6 +331,7 @@ const normalizeOrderItem = (item, i = 0) => {
       ? Math.max(0, toSafeNumber(item.lineTotal, price * qty))
       : price * qty;
   const image = item?.image || item?.images?.[0] || "";
+  const units = buildUnitsDraft(item?.units, qty);
   const _lineKey = `${productId}__${variant.toLowerCase()}__${color.toLowerCase()}__${price}__${i}`;
 
   return {
@@ -325,6 +347,7 @@ const normalizeOrderItem = (item, i = 0) => {
     mrp,
     lineTotal,
     image,
+    units,
   };
 };
 
@@ -342,6 +365,7 @@ const getOrderItems = (ord) => {
         price: ord?.price ?? 0,
         mrp: ord?.mrp ?? ord?.price ?? 0,
         image: ord?.image || "",
+        units: ord?.units || [],
       },
       0
     ),
@@ -408,6 +432,7 @@ const Orders = () => {
   const [trackingInput, setTrackingInput] = useState("");
   const [courierInput, setCourierInput] = useState("");
   const [trackingError, setTrackingError] = useState("");
+  const [shippedItemsDraft, setShippedItemsDraft] = useState([]);
   const [toast, setToast] = useState("");
 
   const notify = useCallback((msg) => {
@@ -450,6 +475,12 @@ const Orders = () => {
     };
   }, [selectedOrderId, pendingStatusChange]);
 
+  const closeStatusModal = useCallback(() => {
+    setPendingStatusChange(null);
+    setTrackingError("");
+    setShippedItemsDraft([]);
+  }, []);
+
   const requestStatusChange = (orderId, newStatus, currentStatus) => {
     if (!newStatus || newStatus === currentStatus) return;
     if (isLockedOrderStatus(currentStatus)) return;
@@ -472,6 +503,23 @@ const Orders = () => {
         : ""
     );
 
+    if (newStatus === SHIPPED_STATUS) {
+      const normalizedItems = getOrderItems(matchedOrder);
+      setShippedItemsDraft(
+        normalizedItems.map((it) => ({
+          productId: it.productId,
+          title: it.title,
+          brand: it.brand,
+          variant: it.variant,
+          color: it.color,
+          qty: it.qty,
+          units: buildUnitsDraft(it.units, it.qty),
+        }))
+      );
+    } else {
+      setShippedItemsDraft([]);
+    }
+
     setPendingStatusChange({
       orderId,
       oldStatus: currentStatus || "Confirmed",
@@ -480,10 +528,28 @@ const Orders = () => {
     });
   };
 
+  const handleShippedUnitFieldChange = (
+    itemIdx,
+    unitIdx,
+    field,
+    value
+  ) => {
+    setShippedItemsDraft((prev) =>
+      prev.map((item, i) => {
+        if (i !== itemIdx) return item;
+        const nextUnits = item.units.map((u, uI) =>
+          uI === unitIdx ? { ...u, [field]: value } : u
+        );
+        return { ...item, units: nextUnits };
+      })
+    );
+  };
+
   const handleConfirmStatusChange = async () => {
     if (!pendingStatusChange) return;
 
     const { orderId, newStatus, isPickup } = pendingStatusChange;
+    const isShippedUpdate = newStatus === SHIPPED_STATUS;
     const requiresTracking = !isPickup && newStatus === OUT_FOR_DELIVERY_STATUS;
     const cleanTracking = requiresTracking ? trackingInput.trim() : "";
     const cleanCourier = requiresTracking ? courierInput.trim() : "";
@@ -492,6 +558,19 @@ const Orders = () => {
       setTrackingError("Out for Delivery ke liye Tracking Number zaroori hai.");
       return;
     }
+
+    const sanitizedShippedItems = isShippedUpdate
+      ? shippedItemsDraft.map((it) => ({
+          productId: it.productId,
+          qty: it.qty,
+          units: buildUnitsDraft(it.units, it.qty).map((u, idx) => ({
+            unitNumber: idx + 1,
+            imei1: String(u.imei1 || "").trim(),
+            imei2: String(u.imei2 || "").trim(),
+            serialNumber: String(u.serialNumber || "").trim(),
+          })),
+        }))
+      : [];
 
     const previousOrders = orders;
 
@@ -512,9 +591,31 @@ const Orders = () => {
           ? cleanCourier
           : getCourierPartner(ord);
 
+        const nextItems =
+          isShippedUpdate && Array.isArray(ord?.items)
+            ? ord.items.map((rawIt, i) => {
+                const qty = Math.max(
+                  1,
+                  Math.floor(toSafeNumber(rawIt?.qty ?? rawIt?.quantity, 1) || 1)
+                );
+                const draftMatch =
+                  sanitizedShippedItems[i] ||
+                  sanitizedShippedItems.find(
+                    (s) => s.productId && s.productId === String(rawIt?.productId || "")
+                  );
+                return {
+                  ...rawIt,
+                  units: draftMatch
+                    ? buildUnitsDraft(draftMatch.units, qty)
+                    : buildUnitsDraft(rawIt?.units, qty),
+                };
+              })
+            : ord?.items;
+
         return {
           ...ord,
           status: newStatus,
+          items: nextItems,
           trackingNumber: nextTracking,
           trackingNo: nextTracking,
           courierPartner: nextCourier,
@@ -528,23 +629,24 @@ const Orders = () => {
     });
 
     if (!targetId) {
-      setPendingStatusChange(null);
-      setTrackingError("");
+      closeStatusModal();
       notify("Order ID nahi mila.");
       return;
     }
 
-    const patchPayload = requiresTracking
-      ? {
-          status: newStatus,
-          trackingNumber: cleanTracking,
-          trackingNo: cleanTracking,
-          ...(cleanCourier ? { courierPartner: cleanCourier } : {}),
-        }
-      : { status: newStatus };
+    const patchPayload = {
+      status: newStatus,
+      ...(requiresTracking
+        ? {
+            trackingNumber: cleanTracking,
+            trackingNo: cleanTracking,
+            ...(cleanCourier ? { courierPartner: cleanCourier } : {}),
+          }
+        : {}),
+      ...(isShippedUpdate ? { items: sanitizedShippedItems } : {}),
+    };
 
-    setPendingStatusChange(null);
-    setTrackingError("");
+    closeStatusModal();
     setOrders(optimisticOrders);
     setUpdatingOrderId(orderId);
 
@@ -590,6 +692,8 @@ const Orders = () => {
       notify(
         requiresTracking
           ? `Order #${orderId} "Out for Delivery" (Tracking: ${cleanTracking}) update ho gaya.`
+          : isShippedUpdate
+          ? `Order #${orderId} "Shipped" aur IMEI/Serial details DB mein save ho gayi.`
           : `Order #${orderId} status "${newStatus}" DB mein update ho gaya.`
       );
     } catch (err) {
@@ -711,7 +815,14 @@ const Orders = () => {
             it.title.toLowerCase().includes(q) ||
             it.brand.toLowerCase().includes(q) ||
             it.variant.toLowerCase().includes(q) ||
-            it.color.toLowerCase().includes(q)
+            it.color.toLowerCase().includes(q) ||
+            (Array.isArray(it.units) &&
+              it.units.some(
+                (u) =>
+                  String(u?.imei1 || "").toLowerCase().includes(q) ||
+                  String(u?.imei2 || "").toLowerCase().includes(q) ||
+                  String(u?.serialNumber || "").toLowerCase().includes(q)
+              ))
         );
         return (
           String(ordId).toLowerCase().includes(q) ||
@@ -737,6 +848,8 @@ const Orders = () => {
     String(activeOrder?.status || "").toLowerCase() === "cancelled";
 
   const isActiveOrderLocked = isLockedOrderStatus(activeOrder?.status);
+
+  const isConfirmingShipped = pendingStatusChange?.newStatus === SHIPPED_STATUS;
 
   const isConfirmingOutForDelivery =
     pendingStatusChange?.newStatus === OUT_FOR_DELIVERY_STATUS &&
@@ -840,8 +953,8 @@ const Orders = () => {
               Customer Orders ({filteredOrders.length})
             </h2>
             <p className="text-xs text-gray-500">
-              Order ID, customer name, phone, tracking no., pincode ya product se
-              search karein
+              Order ID, customer name, phone, tracking no., IMEI, pincode ya
+              product se search karein
             </p>
           </div>
 
@@ -852,7 +965,7 @@ const Orders = () => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search order, customer, tracking..."
+                placeholder="Search order, customer, IMEI..."
                 className="w-full sm:w-64 h-9 pl-9 pr-3 border border-gray-300 rounded-xl text-xs sm:text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition"
               />
             </div>
@@ -1052,67 +1165,94 @@ const Orders = () => {
                         const specParts = [item.variant, item.color].filter(
                           Boolean
                         );
+                        const filledUnits = Array.isArray(item.units)
+                          ? item.units.filter(
+                              (u) =>
+                                u?.imei1 || u?.imei2 || u?.serialNumber
+                            )
+                          : [];
+
                         return (
                           <div
                             key={item._lineKey}
-                            className="flex items-center justify-between gap-3 py-1.5 border-b border-gray-100 last:border-b-0"
+                            className="py-1.5 border-b border-gray-100 last:border-b-0 space-y-1.5"
                           >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-11 h-11 rounded-lg bg-gray-50 border border-gray-200 overflow-hidden flex items-center justify-center shrink-0 p-1">
-                                {item.image ? (
-                                  <img
-                                    src={item.image}
-                                    alt={item.title}
-                                    className="w-full h-full object-contain"
-                                  />
-                                ) : (
-                                  <Package className="w-4 h-4 text-gray-400" />
-                                )}
-                              </div>
-
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-orange-600">
-                                    {item.brand}
-                                  </span>
-                                  {specParts.length > 0 && (
-                                    <span className="text-[10px] font-bold text-gray-700 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded">
-                                      {specParts.join(" • ")}
-                                    </span>
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-11 h-11 rounded-lg bg-gray-50 border border-gray-200 overflow-hidden flex items-center justify-center shrink-0 p-1">
+                                  {item.image ? (
+                                    <img
+                                      src={item.image}
+                                      alt={item.title}
+                                      className="w-full h-full object-contain"
+                                    />
+                                  ) : (
+                                    <Package className="w-4 h-4 text-gray-400" />
                                   )}
                                 </div>
-                                <p className="text-xs sm:text-sm font-bold text-gray-900 truncate">
-                                  {item.title}
-                                </p>
-                                <p className="text-[11px] text-gray-500 tabular-nums">
-                                  Qty:{" "}
-                                  <span className="font-bold text-gray-700">
-                                    {item.qty}
-                                  </span>{" "}
-                                  &bull; Unit:{" "}
-                                  <span className="font-semibold text-gray-700">
-                                    ₹{item.price.toLocaleString("en-IN")}
-                                  </span>
-                                  {item.mrp > item.price && (
-                                    <span className="line-through text-gray-400 ml-1">
-                                      ₹{item.mrp.toLocaleString("en-IN")}
+
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-orange-600">
+                                      {item.brand}
                                     </span>
-                                  )}
+                                    {specParts.length > 0 && (
+                                      <span className="text-[10px] font-bold text-gray-700 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded">
+                                        {specParts.join(" • ")}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs sm:text-sm font-bold text-gray-900 truncate">
+                                    {item.title}
+                                  </p>
+                                  <p className="text-[11px] text-gray-500 tabular-nums">
+                                    Qty:{" "}
+                                    <span className="font-bold text-gray-700">
+                                      {item.qty}
+                                    </span>{" "}
+                                    &bull; Unit:{" "}
+                                    <span className="font-semibold text-gray-700">
+                                      ₹{item.price.toLocaleString("en-IN")}
+                                    </span>
+                                    {item.mrp > item.price && (
+                                      <span className="line-through text-gray-400 ml-1">
+                                        ₹{item.mrp.toLocaleString("en-IN")}
+                                      </span>
+                                    )}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="text-right shrink-0">
+                                <p className="text-xs sm:text-sm font-extrabold text-gray-900 tabular-nums">
+                                  ₹{item.lineTotal.toLocaleString("en-IN")}
                                 </p>
+                                {item.price > 0 && item.qty > 1 && (
+                                  <p className="text-[11px] text-gray-400 tabular-nums">
+                                    ₹{item.price.toLocaleString("en-IN")} ×{" "}
+                                    {item.qty}
+                                  </p>
+                                )}
                               </div>
                             </div>
 
-                            <div className="text-right shrink-0">
-                              <p className="text-xs sm:text-sm font-extrabold text-gray-900 tabular-nums">
-                                ₹{item.lineTotal.toLocaleString("en-IN")}
-                              </p>
-                              {item.price > 0 && item.qty > 1 && (
-                                <p className="text-[11px] text-gray-400 tabular-nums">
-                                  ₹{item.price.toLocaleString("en-IN")} ×{" "}
-                                  {item.qty}
-                                </p>
-                              )}
-                            </div>
+                            {filledUnits.length > 0 && (
+                              <div className="pl-14 flex flex-wrap gap-1.5">
+                                {filledUnits.map((u, uIdx) => (
+                                  <span
+                                    key={u.unitNumber || uIdx + 1}
+                                    className="text-[11px] font-semibold bg-slate-50 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-md"
+                                  >
+                                    Unit #{u.unitNumber || uIdx + 1}:
+                                    {u.imei1 ? ` IMEI1 ${u.imei1}` : ""}
+                                    {u.imei2 ? ` / IMEI2 ${u.imei2}` : ""}
+                                    {u.serialNumber
+                                      ? ` • SN ${u.serialNumber}`
+                                      : ""}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -1349,61 +1489,92 @@ const Orders = () => {
                     const specParts = [item.variant, item.color].filter(
                       Boolean
                     );
+                    const filledUnits = Array.isArray(item.units)
+                      ? item.units.filter(
+                          (u) => u?.imei1 || u?.imei2 || u?.serialNumber
+                        )
+                      : [];
+
                     return (
                       <div
                         key={item._lineKey}
-                        className="p-3.5 sm:p-4 bg-white flex items-center justify-between gap-3"
+                        className="p-3.5 sm:p-4 bg-white space-y-2.5"
                       >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <div className="w-12 h-12 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center p-1 shrink-0">
-                            {item.image ? (
-                              <img
-                                src={item.image}
-                                alt={item.title}
-                                className="w-full h-full object-contain"
-                              />
-                            ) : (
-                              <Package className="w-4 h-4 text-gray-400" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[10px] font-extrabold uppercase tracking-wider text-orange-600">
-                                {item.brand}
-                              </span>
-                              {specParts.length > 0 && (
-                                <span className="text-[10px] font-bold text-gray-700 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded">
-                                  {specParts.join(" • ")}
-                                </span>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <div className="w-12 h-12 rounded-lg bg-gray-50 border border-gray-200 flex items-center justify-center p-1 shrink-0">
+                              {item.image ? (
+                                <img
+                                  src={item.image}
+                                  alt={item.title}
+                                  className="w-full h-full object-contain"
+                                />
+                              ) : (
+                                <Package className="w-4 h-4 text-gray-400" />
                               )}
                             </div>
-                            <p className="text-xs sm:text-sm font-bold text-gray-900 mt-0.5">
-                              {item.title}
-                            </p>
-                            <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">
-                              Unit Price:{" "}
-                              <strong>
-                                ₹{item.price.toLocaleString("en-IN")}
-                              </strong>
-                              {item.mrp > item.price && (
-                                <span className="line-through text-gray-400 ml-1">
-                                  ₹{item.mrp.toLocaleString("en-IN")}
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-orange-600">
+                                  {item.brand}
                                 </span>
-                              )}{" "}
-                              &bull; Qty: <strong>{item.qty}</strong> &bull;
-                              Product ID: <span>{item.productId}</span>
+                                {specParts.length > 0 && (
+                                  <span className="text-[10px] font-bold text-gray-700 bg-gray-100 border border-gray-200 px-1.5 py-0.5 rounded">
+                                    {specParts.join(" • ")}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs sm:text-sm font-bold text-gray-900 mt-0.5">
+                                {item.title}
+                              </p>
+                              <p className="text-[11px] text-gray-500 mt-0.5 tabular-nums">
+                                Unit Price:{" "}
+                                <strong>
+                                  ₹{item.price.toLocaleString("en-IN")}
+                                </strong>
+                                {item.mrp > item.price && (
+                                  <span className="line-through text-gray-400 ml-1">
+                                    ₹{item.mrp.toLocaleString("en-IN")}
+                                  </span>
+                                )}{" "}
+                                &bull; Qty: <strong>{item.qty}</strong> &bull;
+                                Product ID: <span>{item.productId}</span>
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <p className="text-[10px] uppercase tracking-wider text-gray-400">
+                              Item Total
+                            </p>
+                            <p className="text-sm font-black text-gray-900 tabular-nums">
+                              ₹{item.lineTotal.toLocaleString("en-IN")}
                             </p>
                           </div>
                         </div>
 
-                        <div className="text-right shrink-0">
-                          <p className="text-[10px] uppercase tracking-wider text-gray-400">
-                            Item Total
-                          </p>
-                          <p className="text-sm font-black text-gray-900 tabular-nums">
-                            ₹{item.lineTotal.toLocaleString("en-IN")}
-                          </p>
-                        </div>
+                        {filledUnits.length > 0 && (
+                          <div className="ml-0 sm:ml-15 rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-1 text-xs">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                              Device IMEI &amp; Serial Numbers
+                            </p>
+                            {filledUnits.map((u, uIdx) => (
+                              <div
+                                key={u.unitNumber || uIdx + 1}
+                                className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-slate-800 font-medium"
+                              >
+                                <span className="font-bold text-slate-900">
+                                  Unit #{u.unitNumber || uIdx + 1}:
+                                </span>
+                                {u.imei1 && <span>IMEI 1: {u.imei1}</span>}
+                                {u.imei2 && <span>IMEI 2: {u.imei2}</span>}
+                                {u.serialNumber && (
+                                  <span>Serial No: {u.serialNumber}</span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -1486,35 +1657,35 @@ const Orders = () => {
 
       {pendingStatusChange && (
         <div
-          onClick={() => {
-            setPendingStatusChange(null);
-            setTrackingError("");
-          }}
+          onClick={closeStatusModal}
           className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-md rounded-2xl border border-gray-200 shadow-2xl overflow-hidden"
+            className={`bg-white w-full ${
+              isConfirmingShipped ? "max-w-2xl" : "max-w-md"
+            } max-h-[90vh] rounded-2xl border border-gray-200 shadow-2xl flex flex-col overflow-hidden`}
           >
-            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3">
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2">
-                {isConfirmingOutForDelivery ? (
+                {isConfirmingShipped ? (
+                  <Smartphone className="w-5 h-5 text-orange-400 shrink-0" />
+                ) : isConfirmingOutForDelivery ? (
                   <Truck className="w-5 h-5 text-orange-400 shrink-0" />
                 ) : (
                   <AlertTriangle className="w-5 h-5 text-orange-400 shrink-0" />
                 )}
                 <h3 className="text-sm sm:text-base font-black">
-                  {isConfirmingOutForDelivery
+                  {isConfirmingShipped
+                    ? "Ship Order — IMEI & Serial Numbers"
+                    : isConfirmingOutForDelivery
                     ? "Out for Delivery & Tracking No."
                     : "Confirm Status Change"}
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setPendingStatusChange(null);
-                  setTrackingError("");
-                }}
+                onClick={closeStatusModal}
                 className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
                 aria-label="Close confirmation popup"
               >
@@ -1522,7 +1693,7 @@ const Orders = () => {
               </button>
             </div>
 
-            <div className="p-5 space-y-3.5 text-xs sm:text-sm text-gray-700">
+            <div className="p-5 space-y-4 text-xs sm:text-sm text-gray-700 overflow-y-auto flex-1">
               <p>
                 Kya aap{" "}
                 <strong className="text-gray-900">
@@ -1538,6 +1709,111 @@ const Orders = () => {
                 </span>{" "}
                 karna chahte hain?
               </p>
+
+              {isConfirmingShipped && (
+                <div className="space-y-3.5 pt-1">
+                  {shippedItemsDraft.map((item, itemIdx) => {
+                    const metaParts = [
+                      item.brand,
+                      item.variant,
+                      item.color,
+                      `Qty: ${item.qty}`,
+                    ].filter(Boolean);
+
+                    return (
+                      <div
+                        key={`${item.productId}_${itemIdx}`}
+                        className="rounded-xl border border-gray-200 bg-gray-50/80 p-3.5 space-y-2.5"
+                      >
+                        <div className="border-b border-gray-200 pb-2">
+                          <p className="text-sm font-black text-gray-900">
+                            {item.title}
+                          </p>
+                          {metaParts.length > 0 && (
+                            <p className="text-[11px] font-bold text-gray-500 mt-0.5">
+                              {metaParts.join(" • ")}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-2">
+                          {item.units.map((unit, unitIdx) => (
+                            <div
+                              key={unit.unitNumber || unitIdx + 1}
+                              className="rounded-lg bg-white border border-gray-200 p-2.5 space-y-2"
+                            >
+                              <p className="text-[11px] font-extrabold text-orange-600 uppercase tracking-wider">
+                                Unit #{unit.unitNumber || unitIdx + 1}
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <div>
+                                  <label className="block text-[11px] font-bold text-gray-600 mb-1">
+                                    IMEI 1
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={unit.imei1}
+                                    onChange={(e) =>
+                                      handleShippedUnitFieldChange(
+                                        itemIdx,
+                                        unitIdx,
+                                        "imei1",
+                                        e.target.value
+                                      )
+                                    }
+                                    placeholder="Enter IMEI 1"
+                                    className="w-full h-8 px-2.5 rounded-lg border border-gray-300 text-xs font-semibold text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block text-[11px] font-bold text-gray-600 mb-1">
+                                    IMEI 2
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={unit.imei2}
+                                    onChange={(e) =>
+                                      handleShippedUnitFieldChange(
+                                        itemIdx,
+                                        unitIdx,
+                                        "imei2",
+                                        e.target.value
+                                      )
+                                    }
+                                    placeholder="Enter IMEI 2"
+                                    className="w-full h-8 px-2.5 rounded-lg border border-gray-300 text-xs font-semibold text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block text-[11px] font-bold text-gray-600 mb-1">
+                                    Serial No
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={unit.serialNumber}
+                                    onChange={(e) =>
+                                      handleShippedUnitFieldChange(
+                                        itemIdx,
+                                        unitIdx,
+                                        "serialNumber",
+                                        e.target.value
+                                      )
+                                    }
+                                    placeholder="Enter Serial No"
+                                    className="w-full h-8 px-2.5 rounded-lg border border-gray-300 text-xs font-semibold text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {isConfirmingOutForDelivery && (
                 <div className="space-y-2.5 pt-1">
@@ -1587,13 +1863,10 @@ const Orders = () => {
               )}
             </div>
 
-            <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2.5">
+            <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2.5 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  setPendingStatusChange(null);
-                  setTrackingError("");
-                }}
+                onClick={closeStatusModal}
                 className="px-4 py-2 rounded-xl border border-gray-300 bg-white hover:bg-gray-100 text-xs sm:text-sm font-bold text-gray-700 transition cursor-pointer"
               >
                 Cancel
@@ -1603,7 +1876,7 @@ const Orders = () => {
                 onClick={handleConfirmStatusChange}
                 className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold transition cursor-pointer"
               >
-                Confirm
+                {isConfirmingShipped ? "Save & Ship" : "Confirm"}
               </button>
             </div>
           </div>

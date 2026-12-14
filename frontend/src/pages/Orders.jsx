@@ -20,6 +20,7 @@ import {
   LogIn,
   Copy,
   Check,
+  Lock,
 } from "lucide-react";
 import api from "../api/axios";
 
@@ -123,6 +124,20 @@ const formatDisplayDate = (raw) => {
   });
 };
 
+const normalizeItemUnits = (rawUnits = []) => {
+  if (!Array.isArray(rawUnits)) return [];
+  return rawUnits
+    .map((u, idx) => ({
+      unitNumber: Number(u?.unitNumber) || idx + 1,
+      imei1: String(u?.imei1 ?? "").trim(),
+      imei2: String(u?.imei2 ?? "").trim(),
+      serialNumber: String(
+        u?.serialNumber ?? u?.serialNo ?? u?.serial ?? ""
+      ).trim(),
+    }))
+    .filter((u) => u.imei1 || u.imei2 || u.serialNumber);
+};
+
 const normalizeOrder = (raw, idx = 0) => {
   const id = String(
     raw?.orderNumber || raw?.id || raw?._id || `ord_${idx + 1}`
@@ -144,6 +159,7 @@ const normalizeOrder = (raw, idx = 0) => {
           Math.floor(toSafeNumber(item?.qty ?? item?.quantity, 1) || 1)
         ),
         price: Math.max(0, toSafeNumber(item?.price ?? item?.sellingPrice, 0)),
+        units: normalizeItemUnits(item?.units),
       }))
     : [];
 
@@ -206,6 +222,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
   const [searchTerm, setSearchTerm] = useState("");
   const [localCancellations, setLocalCancellations] = useState({});
   const [copiedTrackingId, setCopiedTrackingId] = useState("");
+  const [invoiceOrder, setInvoiceOrder] = useState(null);
 
   const [cancelTargetOrder, setCancelTargetOrder] = useState(null);
   const [selectedReason, setSelectedReason] = useState(CANCEL_REASONS[0]);
@@ -244,13 +261,13 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
   }, [fetchMyOrders]);
 
   useEffect(() => {
-    if (!cancelTargetOrder && !pendingCancelPayload) return;
+    if (!cancelTargetOrder && !pendingCancelPayload && !invoiceOrder) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [cancelTargetOrder, pendingCancelPayload]);
+  }, [cancelTargetOrder, pendingCancelPayload, invoiceOrder]);
 
   const mergedOrders = useMemo(() => {
     if (isUnauthorized) return [];
@@ -332,11 +349,26 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
       const courierMatch = String(order.courierPartner || "")
         .toLowerCase()
         .includes(q);
-      const itemMatch = (order.items || []).some((item) =>
-        String(item.title || "")
+      const itemMatch = (order.items || []).some((item) => {
+        const titleHit = String(item.title || "")
           .toLowerCase()
-          .includes(q)
-      );
+          .includes(q);
+        const unitHit =
+          Array.isArray(item.units) &&
+          item.units.some(
+            (u) =>
+              String(u?.imei1 || "")
+                .toLowerCase()
+                .includes(q) ||
+              String(u?.imei2 || "")
+                .toLowerCase()
+                .includes(q) ||
+              String(u?.serialNumber || "")
+                .toLowerCase()
+                .includes(q)
+          );
+        return titleHit || unitHit;
+      });
       return idMatch || pinMatch || trackingMatch || courierMatch || itemMatch;
     });
   }, [mergedOrders, statusFilter, searchTerm]);
@@ -350,6 +382,13 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
     } catch {
       // Ignore clipboard permission errors
     }
+  };
+
+  const handleOpenBill = (order) => {
+    if (String(order?.status || "").trim().toLowerCase() !== "delivered") {
+      return;
+    }
+    setInvoiceOrder(order);
   };
 
   const handleReorderClick = (items) => {
@@ -551,7 +590,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Order ID, tracking, product..."
+                  placeholder="Order ID, tracking, IMEI, product..."
                   className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-orange-500"
                 />
               </div>
@@ -713,12 +752,25 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
 
                       <button
                         type="button"
-                        onClick={() => window.print()}
-                        className="inline-flex items-center gap-1 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition cursor-pointer print:hidden"
-                        title="Print Order Receipt"
+                        disabled={!isDelivered}
+                        onClick={() => handleOpenBill(order)}
+                        className={`inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-lg transition print:hidden ${
+                          isDelivered
+                            ? "bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                            : "bg-white/5 text-gray-400 border border-white/10 cursor-not-allowed opacity-65"
+                        }`}
+                        title={
+                          isDelivered
+                            ? "View / Print Delivered Order Bill"
+                            : "Bill order Delivered hone ke baad milega"
+                        }
                       >
-                        <Printer className="w-3.5 h-3.5" />
-                        Bill
+                        {isDelivered ? (
+                          <Printer className="w-3.5 h-3.5" />
+                        ) : (
+                          <Lock className="w-3.5 h-3.5" />
+                        )}
+                        <span>Bill</span>
                       </button>
 
                       <button
@@ -872,54 +924,83 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                         );
                         const lineTotal = unitPrice * qty;
                         const itemTargetId = item.productId || item._id;
+                        const itemUnits = Array.isArray(item.units)
+                          ? item.units
+                          : [];
+
                         return (
                           <div
                             key={`${orderCardKey}-item-${item._id || item.productId || "it"}-${idx}`}
-                            className="flex items-center gap-3.5 border border-gray-200/80 rounded-xl p-3 bg-gray-50/60 hover:bg-white transition"
+                            className="border border-gray-200/80 rounded-xl p-3 bg-gray-50/60 hover:bg-white transition space-y-2.5"
                           >
-                            <Link
-                              to={`/product/${itemTargetId}`}
-                              className="w-16 h-16 sm:w-20 sm:h-20 bg-white rounded-xl p-1.5 border border-gray-200 flex items-center justify-center shrink-0"
-                            >
-                              <img
-                                src={item.image}
-                                alt={item.title}
-                                className="w-full h-full object-contain"
-                              />
-                            </Link>
-
-                            <div className="min-w-0 flex-1">
-                              <span className="text-[10px] font-extrabold uppercase text-orange-600">
-                                {item.brand || "ZD Mobile"}
-                              </span>
+                            <div className="flex items-center gap-3.5">
                               <Link
                                 to={`/product/${itemTargetId}`}
-                                className="block text-xs sm:text-sm font-extrabold text-gray-900 hover:text-orange-600 truncate"
+                                className="w-16 h-16 sm:w-20 sm:h-20 bg-white rounded-xl p-1.5 border border-gray-200 flex items-center justify-center shrink-0"
                               >
-                                {item.title}
+                                <img
+                                  src={item.image}
+                                  alt={item.title}
+                                  className="w-full h-full object-contain"
+                                />
                               </Link>
-                              {(item.color || item.variant) && (
-                                <p className="text-[11px] text-gray-600 font-semibold mt-0.5">
-                                  {[item.color, item.variant]
-                                    .filter(Boolean)
-                                    .join(" • ")}
+
+                              <div className="min-w-0 flex-1">
+                                <span className="text-[10px] font-extrabold uppercase text-orange-600">
+                                  {item.brand || "ZD Mobile"}
+                                </span>
+                                <Link
+                                  to={`/product/${itemTargetId}`}
+                                  className="block text-xs sm:text-sm font-extrabold text-gray-900 hover:text-orange-600 truncate"
+                                >
+                                  {item.title}
+                                </Link>
+                                {(item.color || item.variant) && (
+                                  <p className="text-[11px] text-gray-600 font-semibold mt-0.5">
+                                    {[item.color, item.variant]
+                                      .filter(Boolean)
+                                      .join(" • ")}
+                                  </p>
+                                )}
+                                <p className="text-[11px] text-gray-500 mt-0.5">
+                                  Unit Price: ₹
+                                  {unitPrice.toLocaleString("en-IN")} &bull; Qty:{" "}
+                                  <strong>{qty}</strong>
                                 </p>
-                              )}
-                              <p className="text-[11px] text-gray-500 mt-0.5">
-                                Unit Price: ₹
-                                {unitPrice.toLocaleString("en-IN")} &bull; Qty:{" "}
-                                <strong>{qty}</strong>
-                              </p>
+                              </div>
+
+                              <div className="text-right shrink-0">
+                                <span className="text-[10px] text-gray-400 block">
+                                  Subtotal
+                                </span>
+                                <span className="text-xs sm:text-sm font-black text-gray-900 tabular-nums">
+                                  ₹{lineTotal.toLocaleString("en-IN")}
+                                </span>
+                              </div>
                             </div>
 
-                            <div className="text-right shrink-0">
-                              <span className="text-[10px] text-gray-400 block">
-                                Subtotal
-                              </span>
-                              <span className="text-xs sm:text-sm font-black text-gray-900 tabular-nums">
-                                ₹{lineTotal.toLocaleString("en-IN")}
-                              </span>
-                            </div>
+                            {itemUnits.length > 0 && (
+                              <div className="rounded-lg bg-white border border-gray-200 px-3 py-2 text-[11px] space-y-1">
+                                <p className="text-[10px] font-extrabold uppercase tracking-wider text-gray-500">
+                                  Device IMEI &amp; Serial Details
+                                </p>
+                                {itemUnits.map((u, uIdx) => (
+                                  <div
+                                    key={u.unitNumber || uIdx + 1}
+                                    className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-gray-700"
+                                  >
+                                    <span className="font-bold text-gray-900">
+                                      Unit #{u.unitNumber || uIdx + 1}:
+                                    </span>
+                                    {u.imei1 && <span>IMEI 1: {u.imei1}</span>}
+                                    {u.imei2 && <span>IMEI 2: {u.imei2}</span>}
+                                    {u.serialNumber && (
+                                      <span>Serial No: {u.serialNumber}</span>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -1052,6 +1133,130 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
           </div>
         )}
       </div>
+
+      {invoiceOrder &&
+        String(invoiceOrder.status || "").trim().toLowerCase() ===
+          "delivered" && (
+          <div
+            onClick={() => setInvoiceOrder(null)}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white w-full max-w-2xl max-h-[90vh] rounded-2xl border border-gray-200 shadow-2xl flex flex-col overflow-hidden"
+            >
+              <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+                <div>
+                  <h2 className="text-sm sm:text-base font-black">
+                    Invoice — Order #{invoiceOrder.id}
+                  </h2>
+                  <p className="text-[11px] text-slate-300">
+                    ZD Mobile &amp; Accessories • Delivered Order Receipt
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInvoiceOrder(null)}
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                  aria-label="Close invoice modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-gray-800 flex-1">
+                <div className="flex flex-wrap justify-between gap-2 bg-gray-50 border border-gray-200 rounded-xl p-3.5 text-xs">
+                  <div>
+                    <p className="font-bold text-gray-900">
+                      {invoiceOrder.customerName}
+                    </p>
+                    <p className="text-gray-600">{invoiceOrder.customerPhone}</p>
+                    <p className="text-gray-600">{invoiceOrder.address}</p>
+                  </div>
+                  <div className="text-left sm:text-right">
+                    <p className="font-bold text-gray-900">
+                      Order #{invoiceOrder.id}
+                    </p>
+                    <p className="text-gray-600">{invoiceOrder.createdAt}</p>
+                    <p className="text-gray-600">{invoiceOrder.paymentMethod}</p>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-gray-200 border border-gray-200 rounded-xl overflow-hidden">
+                  {(invoiceOrder.items || []).map((it, idx) => {
+                    const qty = Math.max(1, toSafeNumber(it.qty, 1));
+                    const price = Math.max(0, toSafeNumber(it.price, 0));
+                    const units = Array.isArray(it.units) ? it.units : [];
+                    return (
+                      <div key={idx} className="p-3.5 bg-white space-y-1.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-extrabold text-gray-900">
+                              {idx + 1}. {it.title}
+                            </p>
+                            <p className="text-xs text-gray-500">
+                              {[it.brand, it.variant, it.color]
+                                .filter(Boolean)
+                                .join(" • ")}{" "}
+                              • Qty: {qty} × ₹{price.toLocaleString("en-IN")}
+                            </p>
+                          </div>
+                          <p className="font-black text-gray-900 tabular-nums">
+                            ₹{(price * qty).toLocaleString("en-IN")}
+                          </p>
+                        </div>
+
+                        {units.length > 0 && (
+                          <div className="pl-3 text-xs text-gray-700 space-y-0.5">
+                            {units.map((u, uIdx) => (
+                              <p key={u.unitNumber || uIdx + 1}>
+                                <strong>Unit #{u.unitNumber || uIdx + 1}:</strong>{" "}
+                                {[
+                                  u.imei1 ? `IMEI 1: ${u.imei1}` : "",
+                                  u.imei2 ? `IMEI 2: ${u.imei2}` : "",
+                                  u.serialNumber
+                                    ? `Serial No: ${u.serialNumber}`
+                                    : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" • ")}
+                              </p>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-gray-200">
+                  <span className="font-bold text-gray-600">Grand Total</span>
+                  <span className="text-lg font-black text-gray-900 tabular-nums">
+                    ₹{toSafeNumber(invoiceOrder.total, 0).toLocaleString("en-IN")}
+                  </span>
+                </div>
+              </div>
+
+              <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setInvoiceOrder(null)}
+                  className="px-4 py-2 rounded-xl border border-gray-300 bg-white hover:bg-gray-100 text-xs sm:text-sm font-bold text-gray-700 transition cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold transition cursor-pointer"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Print / Save Bill</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
       {cancelTargetOrder && (
         <div
