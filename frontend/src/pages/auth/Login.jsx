@@ -78,6 +78,7 @@ const Login = ({ user, onAuthSuccess }) => {
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder="Enter mobile or email"
+                autoComplete="username"
                 className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-orange-500"
               />
             </div>
