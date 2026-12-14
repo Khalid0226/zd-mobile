@@ -174,7 +174,7 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
       if (document.visibilityState === "visible") {
         fetchLiveAlerts();
       }
-    }, 5000);
+    }, 2000);
 
     window.addEventListener(STORE_SYNC_EVENT, handleInstantSync);
     window.addEventListener("storage", handleInstantSync);
