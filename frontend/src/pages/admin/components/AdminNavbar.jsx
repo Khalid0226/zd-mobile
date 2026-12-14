@@ -17,6 +17,26 @@ import {
 
 const SEEN_ALERTS_KEY = "zd_admin_seen_alerts_v1";
 
+// Jab tak order "Shipped" (ya Delivered / Cancelled) na ho, tab tak notification active rahegi
+const PRE_SHIPPED_ORDER_STATUSES = new Set([
+  "pending",
+  "confirmed",
+  "out for delivery",
+  "out_for_delivery",
+  "ready for pickup",
+  "ready_for_pickup",
+  "processing",
+  "in progress",
+  "in_progress",
+]);
+
+const isPreShippedOrder = (order) => {
+  const status = String(order?.status || "confirmed")
+    .trim()
+    .toLowerCase();
+  return PRE_SHIPPED_ORDER_STATUSES.has(status);
+};
+
 const readSeenSignature = () => {
   try {
     return sessionStorage.getItem(SEEN_ALERTS_KEY) || "";
@@ -46,7 +66,7 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
   const initialCounts = useMemo(() => {
     let lowStock = 0;
     let outOfStock = 0;
-    let pendingOrders = 0;
+    let unshippedOrders = 0;
 
     try {
       const products = getStoredProducts() || [];
@@ -62,14 +82,12 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
 
     try {
       const orders = getStoredOrders() || [];
-      pendingOrders = orders.filter(
-        (o) => String(o?.status || "Pending").toLowerCase() === "pending"
-      ).length;
+      unshippedOrders = orders.filter(isPreShippedOrder).length;
     } catch {
-      pendingOrders = 0;
+      unshippedOrders = 0;
     }
 
-    return { lowStock, outOfStock, pendingOrders };
+    return { lowStock, outOfStock, unshippedOrders };
   }, []);
 
   const [counts, setCounts] = useState(initialCounts);
@@ -83,7 +101,7 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
       ]);
 
       setCounts((prev) => {
-        let nextPending = prev.pendingOrders;
+        let nextUnshippedOrders = prev.unshippedOrders;
         let nextLowStock = prev.lowStock;
         let nextOutOfStock = prev.outOfStock;
 
@@ -96,9 +114,7 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
             : null;
 
           if (ordersList) {
-            nextPending = ordersList.filter(
-              (o) => String(o?.status || "Pending").toLowerCase() === "pending"
-            ).length;
+            nextUnshippedOrders = ordersList.filter(isPreShippedOrder).length;
           }
         }
 
@@ -122,7 +138,7 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
         }
 
         return {
-          pendingOrders: nextPending,
+          unshippedOrders: nextUnshippedOrders,
           lowStock: nextLowStock,
           outOfStock: nextOutOfStock,
         };
@@ -164,8 +180,8 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
   }, [notifOpen, fetchLiveAlerts]);
 
   const stockAlertsCount = counts.lowStock + counts.outOfStock;
-  const totalAlerts = counts.pendingOrders + stockAlertsCount;
-  const currentSignature = `${counts.pendingOrders}:${counts.lowStock}:${counts.outOfStock}`;
+  const totalAlerts = counts.unshippedOrders + stockAlertsCount;
+  const currentSignature = `${counts.unshippedOrders}:${counts.lowStock}:${counts.outOfStock}`;
   const hasUnread = totalAlerts > 0 && seenSignature !== currentSignature;
 
   const handleMarkAllRead = () => {
@@ -302,15 +318,15 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
                     </span>
                     <div>
                       <p className="text-xs font-bold text-gray-900">
-                        Pending Orders
+                        Unshipped Orders
                       </p>
                       <p className="text-[11px] text-gray-500">
-                        Needs confirmation/action
+                        Active till status is Shipped
                       </p>
                     </div>
                   </div>
                   <span className="text-xs font-black text-amber-600 tabular-nums">
-                    {counts.pendingOrders}
+                    {counts.unshippedOrders}
                   </span>
                 </Link>
 
@@ -344,7 +360,7 @@ const AdminNavbar = ({ onToggleSidebar, onLogout }) => {
 
                 {totalAlerts === 0 && (
                   <p className="text-[11px] text-center text-gray-400 py-1">
-                    Sab normal hai—koi pending order ya stock alert nahi hai.
+                    Sab normal hai—koi unshipped order ya stock alert nahi hai.
                   </p>
                 )}
               </div>
