@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Package,
@@ -578,26 +579,24 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
             margin: 10mm;
           }
           html,
-          body,
-          #root {
+          body {
             background: #ffffff !important;
             margin: 0 !important;
             padding: 0 !important;
             height: auto !important;
             overflow: visible !important;
           }
-          .zd-orders-page-shell,
-          .zd-no-print {
+          body > *:not(.zd-invoice-portal-root) {
             display: none !important;
           }
-          .zd-invoice-print-modal {
+          .zd-invoice-portal-root {
+            display: block !important;
             position: static !important;
             inset: auto !important;
             background: #ffffff !important;
             backdrop-filter: none !important;
             padding: 0 !important;
             margin: 0 !important;
-            display: block !important;
             overflow: visible !important;
           }
           .zd-invoice-print-sheet {
@@ -616,10 +615,13 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
             max-height: none !important;
             height: auto !important;
           }
+          .zd-no-print {
+            display: none !important;
+          }
         }
       `}</style>
 
-      <div className="zd-orders-page-shell max-w-[1320px] mx-auto px-3 sm:px-6 lg:px-8 space-y-6">
+      <div className="max-w-[1320px] mx-auto px-3 sm:px-6 lg:px-8 space-y-6">
         <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-6 shadow-xs space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
@@ -1188,10 +1190,11 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
 
       {invoiceOrder &&
         String(invoiceOrder.status || "").trim().toLowerCase() ===
-          "delivered" && (
+          "delivered" &&
+        createPortal(
           <div
             onClick={() => setInvoiceOrder(null)}
-            className="zd-invoice-print-modal fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
+            className="zd-invoice-portal-root fixed inset-0 z-[999] bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
           >
             <div
               onClick={(e) => e.stopPropagation()}
@@ -1199,11 +1202,14 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
             >
               <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
                 <div>
-                  <h2 className="text-sm sm:text-base font-black">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-orange-400">
+                    ZD Mobile &amp; Accessories • Gomtipur, Ahmedabad
+                  </p>
+                  <h2 className="text-sm sm:text-base font-black mt-0.5">
                     Invoice — Order #{invoiceOrder.id}
                   </h2>
                   <p className="text-[11px] text-slate-300">
-                    ZD Mobile &amp; Accessories • Delivered Order Receipt
+                    Delivered Order Receipt • {invoiceOrder.createdAt}
                   </p>
                 </div>
                 <button
@@ -1217,15 +1223,21 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
               </div>
 
               <div className="zd-invoice-print-body p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-gray-800 flex-1">
-                <div className="flex flex-wrap justify-between gap-2 bg-gray-50 border border-gray-200 rounded-xl p-3.5 text-xs">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50 border border-gray-200 rounded-xl p-3.5 text-xs">
+                  <div className="space-y-0.5">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400">
+                      Billed To
+                    </p>
                     <p className="font-bold text-gray-900">
                       {invoiceOrder.customerName}
                     </p>
                     <p className="text-gray-600">{invoiceOrder.customerPhone}</p>
                     <p className="text-gray-600">{invoiceOrder.address}</p>
                   </div>
-                  <div className="text-left sm:text-right">
+                  <div className="sm:text-right space-y-0.5">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400">
+                      Invoice Details
+                    </p>
                     <p className="font-bold text-gray-900">
                       Order #{invoiceOrder.id}
                     </p>
@@ -1260,7 +1272,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                         </div>
 
                         {units.length > 0 && (
-                          <div className="pl-3 text-xs text-gray-700 space-y-0.5">
+                          <div className="mt-1.5 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-gray-700 space-y-0.5">
                             {units.map((u, uIdx) => (
                               <p key={u.unitNumber || uIdx + 1}>
                                 <strong>Unit #{u.unitNumber || uIdx + 1}:</strong>{" "}
@@ -1284,7 +1296,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
 
                 <div className="flex items-center justify-between pt-2 border-t border-gray-200">
                   <span className="font-bold text-gray-600">Grand Total</span>
-                  <span className="text-lg font-black text-gray-900 tabular-nums">
+                  <span className="text-lg font-black text-orange-600 tabular-nums">
                     ₹{toSafeNumber(invoiceOrder.total, 0).toLocaleString("en-IN")}
                   </span>
                 </div>
@@ -1308,7 +1320,8 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                 </button>
               </div>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
 
       {cancelTargetOrder && (
