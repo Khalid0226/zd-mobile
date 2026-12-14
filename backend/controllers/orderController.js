@@ -19,6 +19,13 @@ const toNonNegInt = (val, fallback = 0) => {
 
 const normalizePhone = (phone = "") => String(phone || "").replace(/\D/g, "");
 
+const sanitizeImageUrl = (rawImg = "") => {
+  const s = String(rawImg || "").trim();
+  if (!s) return "";
+  if (s.startsWith("data:image")) return "";
+  return s;
+};
+
 const FREE_DELIVERY_THRESHOLD = 999;
 
 const ALLOWED_ORDER_STATUSES = [
@@ -74,6 +81,7 @@ const formatOrderResponse = (ord) => {
             : price * qty;
         return {
           ...it,
+          image: sanitizeImageUrl(it?.image),
           qty,
           price,
           lineTotal,
