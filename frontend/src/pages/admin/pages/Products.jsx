@@ -18,7 +18,6 @@ import {
   AlertCircle,
   ChevronLeft,
   ChevronRight,
-  Minus,
 } from "lucide-react";
 import api from "../../../api/axios";
 
@@ -449,7 +448,6 @@ const Products = () => {
   const [products, setProducts] = useState(initialCached);
   const [loading, setLoading] = useState(initialCached.length === 0);
   const [deletingId, setDeletingId] = useState("");
-  const [updatingStockId, setUpdatingStockId] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [productSearch, setProductSearch] = useState("");
   const [productCategoryFilter, setProductCategoryFilter] = useState("All");
@@ -565,74 +563,6 @@ const Products = () => {
     setModalSelectedColor(colorName);
     setModalSelectedVariantIdx(0);
     setActiveImageIdx(0);
-  };
-
-  const handleAdjustStock = async (item, itemId, delta) => {
-    if (!itemId || updatingStockId) return;
-    const currentStock = Math.max(
-      0,
-      Math.floor(parseStrictNumber(item?.stock, 0))
-    );
-    const nextStock = Math.max(0, currentStock + delta);
-    if (nextStock === currentStock) return;
-
-    setUpdatingStockId(itemId);
-    setErrorMsg("");
-
-    try {
-      const { data } = await api.put(
-        `/admin/products/${encodeURIComponent(itemId)}`,
-        { stock: nextStock }
-      );
-      const updatedServerProduct =
-        data?.product && typeof data.product === "object" ? data.product : null;
-
-      setProducts((prev) => {
-        const next = prev.map((prod, idx) => {
-          if (getProductId(prod, idx) !== itemId) return prod;
-          return updatedServerProduct
-            ? {
-                ...prod,
-                ...updatedServerProduct,
-                stock: updatedServerProduct.stock ?? nextStock,
-              }
-            : { ...prod, stock: nextStock };
-        });
-        writeCachedProducts(next);
-        return next;
-      });
-
-      setSelectedProduct((prev) => {
-        if (!prev || prev._resolvedId !== itemId) return prev;
-        const resolvedNextStock =
-          updatedServerProduct?.stock !== undefined
-            ? Math.max(
-                0,
-                Math.floor(
-                  parseStrictNumber(updatedServerProduct.stock, nextStock)
-                )
-              )
-            : nextStock;
-        return {
-          ...prev,
-          ...(updatedServerProduct || {}),
-          stock: resolvedNextStock,
-        };
-      });
-
-      notify(
-        nextStock === 0
-          ? "Stock 0 ho gaya (Out of Stock)."
-          : `Stock update hokar ${nextStock} ho gaya.`
-      );
-    } catch (err) {
-      setErrorMsg(
-        err?.response?.data?.message ||
-          "Stock update nahi ho paya. Kripya dobara try karein."
-      );
-    } finally {
-      setUpdatingStockId("");
-    }
   };
 
   const handleDelete = async (itemId) => {
@@ -911,7 +841,7 @@ const Products = () => {
             Products Management
           </h1>
           <p className="text-xs sm:text-sm text-gray-500">
-            Inventory dekhein, stock adjust karein, naya product add karein, ya edit/delete karein
+            Inventory dekhein, naya product add karein, ya edit/delete karein
           </p>
         </div>
 
@@ -998,7 +928,7 @@ const Products = () => {
           </select>
         </div>
 
-        <div className="divide-y divide-gray-100">
+        <div className="space-y-2.5 sm:space-y-0 sm:divide-y sm:divide-gray-100">
           {loading && (
             <p className="py-8 text-center text-sm font-medium text-gray-500">
               Products database se load ho rahe hain...
@@ -1020,83 +950,57 @@ const Products = () => {
                 (Array.isArray(item.images) ? item.images[0] : "") ||
                 "";
               const isDeletingThis = deletingId === itemId;
-              const isUpdatingStockThis = updatingStockId === itemId;
 
               return (
                 <div
                   key={itemId}
                   onClick={() => openDetailModal(item, itemId)}
-                  className="py-3 px-2 -mx-2 rounded-lg hover:bg-orange-50/50 transition flex items-center justify-between gap-3 cursor-pointer group"
+                  className="p-3 sm:py-3 sm:px-2 sm:-mx-2 rounded-xl sm:rounded-lg border border-gray-200 sm:border-0 bg-white sm:bg-transparent hover:bg-orange-50/50 transition flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 cursor-pointer group"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-start sm:items-center gap-3 min-w-0">
                     {thumbSrc ? (
                       <img
                         src={thumbSrc}
                         alt={titleText}
-                        className="w-12 h-12 rounded-lg object-cover bg-gray-100 shrink-0"
+                        className="w-14 h-14 sm:w-12 sm:h-12 rounded-lg object-cover bg-gray-100 border border-gray-200/70 shrink-0"
                       />
                     ) : (
-                      <div className="w-12 h-12 rounded-lg bg-gray-100 flex items-center justify-center text-[10px] font-bold text-gray-400 shrink-0">
+                      <div className="w-14 h-14 sm:w-12 sm:h-12 rounded-lg bg-gray-100 flex items-center justify-center text-[10px] font-bold text-gray-400 shrink-0">
                         No Img
                       </div>
                     )}
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-gray-900 group-hover:text-orange-600 transition truncate">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-gray-900 group-hover:text-orange-600 transition line-clamp-2 sm:truncate">
                         {titleText}
                       </p>
-                      <p className="text-xs text-gray-500">
-                        {item.category} &bull;{" "}
-                        <span className="font-bold text-orange-600">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
+                        <span className="truncate">{item.category}</span>
+                        <span>&bull;</span>
+                        <span className="font-bold text-orange-600 whitespace-nowrap">
                           ₹{priceVal.toLocaleString("en-IN")}
-                        </span>{" "}
-                        &bull;{" "}
+                        </span>
+                        <span>&bull;</span>
                         <span
-                          className={
+                          className={`whitespace-nowrap ${
                             stockVal === 0
                               ? "text-red-600 font-bold"
                               : stockVal <= 3
                               ? "text-amber-600 font-bold"
                               : "text-emerald-700 font-semibold"
-                          }
+                          }`}
                         >
                           {stockVal === 0
                             ? "Out of Stock (0)"
                             : `Stock: ${stockVal}`}
                         </span>
-                      </p>
+                      </div>
                     </div>
                   </div>
 
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="flex items-center gap-1.5 shrink-0"
+                    className="flex items-center justify-end gap-2 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-gray-100 shrink-0"
                   >
-                    <div className="inline-flex items-center border border-gray-200 rounded-lg bg-gray-50 mr-1">
-                      <button
-                        type="button"
-                        disabled={isUpdatingStockThis || stockVal <= 0}
-                        onClick={() => handleAdjustStock(item, itemId, -1)}
-                        className="p-1.5 text-gray-700 hover:bg-gray-200/70 disabled:opacity-40 disabled:cursor-not-allowed rounded-l-lg cursor-pointer"
-                        aria-label="Decrease stock by 1"
-                        title="Decrease stock (-1)"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="px-2 text-xs font-extrabold text-gray-900 tabular-nums">
-                        {stockVal}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={isUpdatingStockThis}
-                        onClick={() => handleAdjustStock(item, itemId, 1)}
-                        className="p-1.5 text-gray-700 hover:bg-gray-200/70 disabled:opacity-40 disabled:cursor-not-allowed rounded-r-lg cursor-pointer"
-                        aria-label="Increase stock by 1"
-                        title="Increase stock (+1)"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
                     <button
                       type="button"
                       onClick={() => openDetailModal(item, itemId)}
@@ -1111,6 +1015,7 @@ const Products = () => {
                       state={{ product: item }}
                       className="p-2 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100"
                       aria-label="Edit product"
+                      title="Edit product"
                     >
                       <Pencil className="w-4 h-4" />
                     </Link>
@@ -1120,6 +1025,7 @@ const Products = () => {
                       onClick={() => handleDelete(itemId)}
                       className="p-2 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 disabled:opacity-50 cursor-pointer"
                       aria-label="Delete product"
+                      title="Delete product"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -1501,46 +1407,9 @@ const Products = () => {
                           : `In Stock (${availableModalStock} units)`}
                       </span>
 
-                      <div className="inline-flex items-center border border-gray-300 rounded-lg bg-white">
-                        <button
-                          type="button"
-                          disabled={
-                            updatingStockId === selectedProduct._resolvedId ||
-                            selectedStock <= 0
-                          }
-                          onClick={() =>
-                            handleAdjustStock(
-                              selectedProduct,
-                              selectedProduct._resolvedId,
-                              -1
-                            )
-                          }
-                          className="p-1.5 text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed rounded-l-lg cursor-pointer"
-                          aria-label="Decrease modal stock by 1"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="px-2.5 text-xs font-extrabold text-gray-900 tabular-nums">
-                          {selectedStock}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={
-                            updatingStockId === selectedProduct._resolvedId
-                          }
-                          onClick={() =>
-                            handleAdjustStock(
-                              selectedProduct,
-                              selectedProduct._resolvedId,
-                              1
-                            )
-                          }
-                          className="p-1.5 text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed rounded-r-lg cursor-pointer"
-                          aria-label="Increase modal stock by 1"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <span className="text-xs font-bold text-gray-600 tabular-nums">
+                        Total Stock: {selectedStock}
+                      </span>
                     </div>
                   </div>
 
