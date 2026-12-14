@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Product from "../models/Product.js";
+import { resolveMediaUrl } from "../config/cloudinary.js";
 
 const toNonNegInt = (val, fallback = 0) => {
   if (val === undefined || val === null || String(val).trim() === "") {
@@ -154,6 +155,75 @@ const normalizeColorOptions = (
       };
     })
     .filter(Boolean);
+};
+
+const hydrateProductMediaWithCloudinary = async (payload = {}) => {
+  const folder = "zd-mobile/products";
+
+  const resolvedPrimary = payload.image
+    ? await resolveMediaUrl(payload.image, folder)
+    : "";
+
+  const resolvedGallery = Array.isArray(payload.images)
+    ? await Promise.all(
+        payload.images.map((img) => resolveMediaUrl(img, folder))
+      )
+    : [];
+
+  const cleanGallery = Array.from(
+    new Set(resolvedGallery.map((u) => String(u || "").trim()).filter(Boolean))
+  );
+
+  const resolvedColorOptions = Array.isArray(payload.colorOptions)
+    ? await Promise.all(
+        payload.colorOptions.map(async (col) => {
+          const colImg = col.image
+            ? await resolveMediaUrl(col.image, folder)
+            : "";
+          const ramRomOptions = Array.isArray(col.ramRomOptions)
+            ? await Promise.all(
+                col.ramRomOptions.map(async (opt) => ({
+                  ...opt,
+                  image: opt.image
+                    ? await resolveMediaUrl(opt.image, folder)
+                    : colImg,
+                }))
+              )
+            : [];
+
+          return {
+            ...col,
+            image: colImg,
+            ramRomOptions,
+          };
+        })
+      )
+    : [];
+
+  const resolvedColorImages = {};
+  const rawColorImgEntries = Object.entries(payload.colorImages || {});
+  for (const [colorName, imgVal] of rawColorImgEntries) {
+    if (imgVal) {
+      resolvedColorImages[colorName] = await resolveMediaUrl(imgVal, folder);
+    }
+  }
+  resolvedColorOptions.forEach((col) => {
+    if (col.image && !resolvedColorImages[col.name]) {
+      resolvedColorImages[col.name] = col.image;
+    }
+  });
+
+  const finalImage = resolvedPrimary || cleanGallery[0] || "";
+  const finalGallery =
+    cleanGallery.length > 0 ? cleanGallery : finalImage ? [finalImage] : [];
+
+  return {
+    ...payload,
+    image: finalImage,
+    images: finalGallery,
+    colorImages: resolvedColorImages,
+    colorOptions: resolvedColorOptions,
+  };
 };
 
 const buildProductPayload = (body = {}) => {
@@ -440,11 +510,11 @@ export const getAdminProducts = async (req, res) => {
 // POST /api/admin/products (Admin create)
 export const createProduct = async (req, res) => {
   try {
-    const payload = buildProductPayload(req.body);
+    const rawPayload = buildProductPayload(req.body);
 
     if (
-      !payload.title ||
-      (req.body?.price === undefined && payload.price <= 0) ||
+      !rawPayload.title ||
+      (req.body?.price === undefined && rawPayload.price <= 0) ||
       req.body?.price === ""
     ) {
       return res.status(400).json({
@@ -453,14 +523,16 @@ export const createProduct = async (req, res) => {
       });
     }
 
-    if (!payload.image || payload.images.length < 3) {
+    if (!rawPayload.image || rawPayload.images.length < 3) {
       return res.status(400).json({
         ok: false,
         message: "Kam se kam 3 product images zaroori hain.",
       });
     }
 
+    const payload = await hydrateProductMediaWithCloudinary(rawPayload);
     const created = await Product.create(payload);
+
     return res.status(201).json({
       ok: true,
       message: "Product created successfully",
@@ -485,11 +557,11 @@ export const updateProduct = async (req, res) => {
       });
     }
 
-    const payload = buildProductPayload(req.body);
+    const rawPayload = buildProductPayload(req.body);
 
     if (
-      !payload.title ||
-      (req.body?.price === undefined && payload.price <= 0) ||
+      !rawPayload.title ||
+      (req.body?.price === undefined && rawPayload.price <= 0) ||
       req.body?.price === ""
     ) {
       return res.status(400).json({
@@ -498,13 +570,14 @@ export const updateProduct = async (req, res) => {
       });
     }
 
-    if (!payload.image || payload.images.length < 3) {
+    if (!rawPayload.image || rawPayload.images.length < 3) {
       return res.status(400).json({
         ok: false,
         message: "Kam se kam 3 product images zaroori hain.",
       });
     }
 
+    const payload = await hydrateProductMediaWithCloudinary(rawPayload);
     const updated = await Product.findByIdAndUpdate(id, payload, {
       new: true,
       runValidators: true,
