@@ -25,6 +25,33 @@ import {
 } from "lucide-react";
 import api from "../api/axios";
 
+const SELLER_INFO = {
+  name: "ZD MOBILE",
+  logoSrc: "/zd-logo.jpeg",
+  addressLines: [
+    "Amar General Store, GROUND FLOOR",
+    "G-41, Raas Ul Assad Town, OPPO CHAMPA MASJID,",
+    "Gomtipur, Ahmedabad, Gujarat - 380021",
+  ],
+  gstin: "24CEYPA7350H1ZA",
+  state: "Gujarat",
+  stateCode: "24",
+  hsn: "85171300",
+};
+
+const INVOICE_TERMS = [
+  "All service and support to be provided by Authorized Apple store.",
+  "All devices come with mentioned warranty, which covers hardware malfunction and issues.",
+  'Battery health is covered under warranty only in case of "Mandatory Service Required" message.',
+  "Older variants which got discontinued comes with minor modifications from company itself, so ZD MOBILE is not liable for those things.",
+  "Android comes with no warranty. Android phones comes with some services provider's logo, as they have coloration with companies for free 1-year network.",
+  "All our devices are global products. So android has no warranty & if eligible apple product has available mentioned warranty.",
+  "All Devices Are Pre-Owned. All devices are activated. No warranty on physical & water damage.",
+  "Once the Invoice is generated, the product is non-refundable & non-returnable. If under any condition Return eligible after purchase 15 to 20% amount will be deducted.",
+  "Any dispute related to purchase or sale shall be subject to Ahmedabad Jurisdiction only.",
+  "If Apple warranty is available on device then ZD MOBILE is not responsible for it.",
+];
+
 const CANCEL_REASONS = [
   "Ordered by mistake / duplicate order",
   "Found a better price elsewhere",
@@ -92,6 +119,95 @@ const TRACKING_STEPS = [
 const toSafeNumber = (val, fallback = 0) => {
   const num = Number(val);
   return Number.isFinite(num) ? num : fallback;
+};
+
+const fmtCurrency = (num = 0) =>
+  toSafeNumber(num, 0).toLocaleString("en-IN", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+const ONES = [
+  "",
+  "One",
+  "Two",
+  "Three",
+  "Four",
+  "Five",
+  "Six",
+  "Seven",
+  "Eight",
+  "Nine",
+  "Ten",
+  "Eleven",
+  "Twelve",
+  "Thirteen",
+  "Fourteen",
+  "Fifteen",
+  "Sixteen",
+  "Seventeen",
+  "Eighteen",
+  "Nineteen",
+];
+const TENS = [
+  "",
+  "",
+  "Twenty",
+  "Thirty",
+  "Forty",
+  "Fifty",
+  "Sixty",
+  "Seventy",
+  "Eighty",
+  "Ninety",
+];
+
+const twoDigitWords = (n) =>
+  n < 20
+    ? ONES[n]
+    : `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ""}`;
+
+const intToWords = (n) => {
+  if (n === 0) return "Zero";
+  let rem = Math.floor(Math.abs(n));
+  const parts = [];
+  const crore = Math.floor(rem / 10000000);
+  rem %= 10000000;
+  const lakh = Math.floor(rem / 100000);
+  rem %= 100000;
+  const thousand = Math.floor(rem / 1000);
+  rem %= 1000;
+  const hundred = Math.floor(rem / 100);
+  const rest = rem % 100;
+
+  if (crore) parts.push(`${twoDigitWords(crore)} Crore`);
+  if (lakh) parts.push(`${twoDigitWords(lakh)} Lakh`);
+  if (thousand) parts.push(`${twoDigitWords(thousand)} Thousand`);
+  if (hundred) parts.push(`${ONES[hundred]} Hundred`);
+  if (rest) parts.push(twoDigitWords(rest));
+  return parts.join(" ");
+};
+
+const amountInWords = (amount = 0) => {
+  const total = Math.round(toSafeNumber(amount, 0) * 100);
+  const rupees = Math.floor(total / 100);
+  const paise = total % 100;
+  let out = `INR ${intToWords(rupees)}`;
+  if (paise) out += ` and ${twoDigitWords(paise)} Paise`;
+  return `${out} Only`;
+};
+
+const formatInvoiceShortDate = (raw) => {
+  const d = raw ? new Date(raw) : new Date();
+  if (Number.isNaN(d.getTime())) return String(raw || "");
+  return d
+    .toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "2-digit",
+      timeZone: "Asia/Kolkata",
+    })
+    .replace(/ /g, "-");
 };
 
 const getTrackingNumber = (raw) =>
@@ -511,6 +627,56 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
     }
   };
 
+  const invoiceData = useMemo(() => {
+    if (!invoiceOrder) return null;
+    const rawItems = Array.isArray(invoiceOrder.items) ? invoiceOrder.items : [];
+    const normalizedItems = rawItems.map((it, idx) => {
+      const qty = Math.max(1, toSafeNumber(it.qty, 1));
+      const price = Math.max(0, toSafeNumber(it.price, 0));
+      const lineTotal =
+        it.lineTotal !== undefined ? toSafeNumber(it.lineTotal, price * qty) : price * qty;
+      const spec = [it.brand, it.variant, it.color].filter(Boolean).join(" - ");
+      const units = normalizeItemUnits(it.units);
+      return {
+        key: it._id || it.productId || `inv_${idx}`,
+        title: it.title || "Item",
+        spec,
+        units,
+        qty,
+        price,
+        lineTotal,
+      };
+    });
+
+    const deliveryFee = Math.max(0, toSafeNumber(invoiceOrder.deliveryFee, 0));
+    const couponDiscount = Math.max(
+      0,
+      toSafeNumber(invoiceOrder.couponDiscount, 0)
+    );
+    const itemsSum = normalizedItems.reduce((s, r) => s + r.lineTotal, 0);
+    const grandTotal = Math.max(
+      0,
+      toSafeNumber(
+        invoiceOrder.total ?? invoiceOrder.totalAmount,
+        itemsSum + deliveryFee - couponDiscount
+      )
+    );
+    const totalQty = normalizedItems.reduce((s, r) => s + r.qty, 0);
+    const invoiceDate = formatInvoiceShortDate(
+      invoiceOrder.deliveredAt || invoiceOrder.createdAt
+    );
+
+    return {
+      orderNum: invoiceOrder.id,
+      invoiceDate,
+      items: normalizedItems,
+      deliveryFee,
+      couponDiscount,
+      grandTotal,
+      totalQty,
+    };
+  }, [invoiceOrder]);
+
   if (isUnauthorized && !loading) {
     return (
       <div className="bg-gray-100 min-h-screen py-14 px-4">
@@ -576,7 +742,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
         @media print {
           @page {
             size: A4 portrait;
-            margin: 10mm;
+            margin: 8mm;
           }
           html,
           body {
@@ -607,13 +773,14 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
             height: auto !important;
             overflow: visible !important;
             box-shadow: none !important;
-            border: 1px solid #cbd5e1 !important;
-            border-radius: 10px !important;
+            border: none !important;
+            border-radius: 0 !important;
           }
           .zd-invoice-print-body {
             overflow: visible !important;
             max-height: none !important;
             height: auto !important;
+            padding: 0 !important;
           }
           .zd-no-print {
             display: none !important;
@@ -1189,6 +1356,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
       </div>
 
       {invoiceOrder &&
+        invoiceData &&
         String(invoiceOrder.status || "").trim().toLowerCase() ===
           "delivered" &&
         createPortal(
@@ -1198,108 +1366,345 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="zd-invoice-print-sheet bg-white w-full max-w-2xl max-h-[90vh] rounded-2xl border border-gray-200 shadow-2xl flex flex-col overflow-hidden"
+              className="zd-invoice-print-sheet bg-white w-full max-w-3xl max-h-[92vh] rounded-2xl border border-gray-200 shadow-2xl flex flex-col overflow-hidden"
             >
-              <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="zd-no-print px-5 py-3 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
                 <div>
                   <p className="text-[10px] font-extrabold uppercase tracking-wider text-orange-400">
-                    ZD Mobile &amp; Accessories • Gomtipur, Ahmedabad
+                    ZD Mobile &amp; Accessories • Tax Invoice Preview
                   </p>
-                  <h2 className="text-sm sm:text-base font-black mt-0.5">
-                    Invoice — Order #{invoiceOrder.id}
-                  </h2>
-                  <p className="text-[11px] text-slate-300">
-                    Delivered Order Receipt • {invoiceOrder.createdAt}
+                  <p className="text-xs text-slate-300">
+                    Order #{invoiceData.orderNum} • Delivered Receipt
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setInvoiceOrder(null)}
-                  className="zd-no-print p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                  className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
                   aria-label="Close invoice modal"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="zd-invoice-print-body p-5 overflow-y-auto space-y-4 text-xs sm:text-sm text-gray-800 flex-1">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50 border border-gray-200 rounded-xl p-3.5 text-xs">
-                  <div className="space-y-0.5">
-                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400">
-                      Billed To
-                    </p>
-                    <p className="font-bold text-gray-900">
-                      {invoiceOrder.customerName}
-                    </p>
-                    <p className="text-gray-600">{invoiceOrder.customerPhone}</p>
-                    <p className="text-gray-600">{invoiceOrder.address}</p>
-                  </div>
-                  <div className="sm:text-right space-y-0.5">
-                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-gray-400">
-                      Invoice Details
-                    </p>
-                    <p className="font-bold text-gray-900">
-                      Order #{invoiceOrder.id}
-                    </p>
-                    <p className="text-gray-600">{invoiceOrder.createdAt}</p>
-                    <p className="text-gray-600">{invoiceOrder.paymentMethod}</p>
-                  </div>
+              <div className="zd-invoice-print-body p-4 sm:p-6 overflow-y-auto flex-1 bg-white text-black font-sans text-xs">
+                <div className="text-center font-bold text-base leading-tight">
+                  Tax Invoice
+                </div>
+                <div className="text-center text-[11px] mb-1.5">
+                  Customer Copy
                 </div>
 
-                <div className="divide-y divide-gray-200 border border-gray-200 rounded-xl overflow-hidden">
-                  {(invoiceOrder.items || []).map((it, idx) => {
-                    const qty = Math.max(1, toSafeNumber(it.qty, 1));
-                    const price = Math.max(0, toSafeNumber(it.price, 0));
-                    const units = Array.isArray(it.units) ? it.units : [];
-                    return (
-                      <div key={idx} className="p-3.5 bg-white space-y-1.5">
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="font-extrabold text-gray-900">
-                              {idx + 1}. {it.title}
-                            </p>
-                            <p className="text-xs text-gray-500">
-                              {[it.brand, it.variant, it.color]
-                                .filter(Boolean)
-                                .join(" • ")}{" "}
-                              &bull; Qty: {qty} &times; ₹
-                              {price.toLocaleString("en-IN")}
-                            </p>
-                          </div>
-                          <p className="font-black text-gray-900 tabular-nums">
-                            ₹{(price * qty).toLocaleString("en-IN")}
-                          </p>
-                        </div>
-
-                        {units.length > 0 && (
-                          <div className="mt-1.5 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-xs text-gray-700 space-y-0.5">
-                            {units.map((u, uIdx) => (
-                              <p key={u.unitNumber || uIdx + 1}>
-                                <strong>Unit #{u.unitNumber || uIdx + 1}:</strong>{" "}
-                                {[
-                                  u.imei1 ? `IMEI 1: ${u.imei1}` : "",
-                                  u.imei2 ? `IMEI 2: ${u.imei2}` : "",
-                                  u.serialNumber
-                                    ? `Serial No: ${u.serialNumber}`
-                                    : "",
-                                ]
-                                  .filter(Boolean)
-                                  .join(" • ")}
-                              </p>
+                <table className="w-full border-collapse border border-black text-left">
+                  <tbody>
+                    <tr>
+                      <td
+                        rowSpan={3}
+                        className="border border-black p-2 align-top w-1/2"
+                      >
+                        <div className="relative">
+                          <img
+                            src={SELLER_INFO.logoSrc}
+                            alt={SELLER_INFO.name}
+                            className="w-[45px] h-[28px] object-contain block float-left"
+                          />
+                          <div className="ml-[60px]">
+                            <div className="font-bold text-sm leading-snug">
+                              {SELLER_INFO.name}
+                            </div>
+                            {SELLER_INFO.addressLines.map((line) => (
+                              <div key={line} className="leading-snug">
+                                {line}
+                              </div>
                             ))}
+                            <div className="leading-snug">
+                              GSTIN/UIN: {SELLER_INFO.gstin}
+                            </div>
+                            <div className="leading-snug">
+                              State Name : {SELLER_INFO.state}, Code :{" "}
+                              {SELLER_INFO.stateCode}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="border border-black px-2 py-1 align-top text-[11px] w-1/4">
+                        Invoice No.
+                        <div className="text-xs sm:text-[13px] font-bold mt-0.5">
+                          {invoiceData.orderNum}
+                        </div>
+                      </td>
+                      <td className="border border-black px-2 py-1 align-top text-[11px] w-1/4">
+                        Dated
+                        <div className="text-xs sm:text-[13px] font-bold mt-0.5">
+                          {invoiceData.invoiceDate}
+                        </div>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="border border-black px-2 py-1 align-top text-[11px]">
+                        Mode/Terms of Payment
+                        <div className="text-xs sm:text-[13px] font-bold mt-0.5">
+                          {invoiceOrder.paymentMethod || ""}
+                        </div>
+                      </td>
+                      <td className="border border-black px-2 py-1 align-top text-[11px]">
+                        Delivery Note
+                        <div className="text-xs sm:text-[13px] font-bold mt-0.5" />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="border border-black px-2 py-1 align-top text-[11px]">
+                        Buyer&apos;s Order No.
+                        <div className="text-xs sm:text-[13px] font-bold mt-0.5" />
+                      </td>
+                      <td className="border border-black px-2 py-1 align-top text-[11px]">
+                        Destination
+                        <div className="text-xs sm:text-[13px] font-bold mt-0.5" />
+                      </td>
+                    </tr>
+                    <tr>
+                      <td colSpan={3} className="border border-black p-2 align-top">
+                        <div className="text-[11px]">Consignee (Ship to)</div>
+                        <div className="font-bold">
+                          {String(invoiceOrder.customerName || "-").toUpperCase()}
+                        </div>
+                        <div>{invoiceOrder.customerPhone || ""}</div>
+                        {invoiceOrder.address && (
+                          <div className="text-[11px]">
+                            {invoiceOrder.address}
                           </div>
                         )}
-                      </div>
-                    );
-                  })}
+                        <div>
+                          State Name : {SELLER_INFO.state}, Code :{" "}
+                          {SELLER_INFO.stateCode}
+                        </div>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td colSpan={3} className="border border-black p-2 align-top">
+                        <div className="text-[11px]">Buyer (Bill to)</div>
+                        <div className="font-bold">
+                          {String(invoiceOrder.customerName || "-").toUpperCase()}
+                        </div>
+                        <div>{invoiceOrder.customerPhone || ""}</div>
+                        {invoiceOrder.address && (
+                          <div className="text-[11px]">
+                            {invoiceOrder.address}
+                          </div>
+                        )}
+                        <div>
+                          State Name : {SELLER_INFO.state}, Code :{" "}
+                          {SELLER_INFO.stateCode}
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse border border-black border-t-0 min-w-[560px]">
+                    <thead>
+                      <tr className="bg-gray-100 text-[11px]">
+                        <th className="border border-black p-1.5 text-center w-12">
+                          SI No.
+                        </th>
+                        <th className="border border-black p-1.5 text-left">
+                          Description of Goods
+                        </th>
+                        <th className="border border-black p-1.5 text-left w-24">
+                          HSN/SAC
+                        </th>
+                        <th className="border border-black p-1.5 text-right w-20">
+                          Quantity
+                        </th>
+                        <th className="border border-black p-1.5 text-right w-24">
+                          Rate
+                        </th>
+                        <th className="border border-black p-1.5 text-center w-12">
+                          per
+                        </th>
+                        <th className="border border-black p-1.5 text-center w-14">
+                          Disc. %
+                        </th>
+                        <th className="border border-black p-1.5 text-right w-28">
+                          Amount
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {invoiceData.items.map((row, idx) => (
+                        <tr key={row.key}>
+                          <td className="border border-black p-1.5 text-center align-top">
+                            {idx + 1}
+                          </td>
+                          <td className="border border-black p-1.5 align-top">
+                            <div className="font-bold">{row.title}</div>
+                            {row.spec && (
+                              <div className="text-[11px] text-gray-700">
+                                {row.spec}
+                              </div>
+                            )}
+                            {row.units.map((u, uIdx) => {
+                              const batchText = [
+                                u.imei1 ? `IMEI 1: ${u.imei1}` : "",
+                                u.imei2 ? `IMEI 2: ${u.imei2}` : "",
+                                u.serialNumber ? `Serial: ${u.serialNumber}` : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" / ");
+                              if (!batchText) return null;
+                              return (
+                                <div
+                                  key={u.unitNumber || uIdx + 1}
+                                  className="text-[11px] text-gray-700"
+                                >
+                                  Batch : {batchText}
+                                </div>
+                              );
+                            })}
+                          </td>
+                          <td className="border border-black p-1.5 align-top">
+                            {SELLER_INFO.hsn}
+                          </td>
+                          <td className="border border-black p-1.5 text-right align-top font-bold">
+                            {row.qty} PC
+                          </td>
+                          <td className="border border-black p-1.5 text-right align-top">
+                            {fmtCurrency(row.price)}
+                          </td>
+                          <td className="border border-black p-1.5 text-center align-top">
+                            PC
+                          </td>
+                          <td className="border border-black p-1.5 text-center align-top" />
+                          <td className="border border-black p-1.5 text-right align-top font-bold">
+                            {fmtCurrency(row.lineTotal)}
+                          </td>
+                        </tr>
+                      ))}
+
+                      {invoiceData.deliveryFee > 0 && (
+                        <tr>
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5 font-bold">
+                            Delivery Fee
+                          </td>
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5 text-right font-bold">
+                            {fmtCurrency(invoiceData.deliveryFee)}
+                          </td>
+                        </tr>
+                      )}
+
+                      {invoiceData.couponDiscount > 0 && (
+                        <tr>
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5 font-bold">
+                            Less: Coupon (
+                            {invoiceOrder.couponCode || "Coupon"})
+                          </td>
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5 text-right font-bold">
+                            -{fmtCurrency(invoiceData.couponDiscount)}
+                          </td>
+                        </tr>
+                      )}
+
+                      <tr>
+                        <td
+                          colSpan={3}
+                          className="border border-black p-1.5 text-right"
+                        >
+                          Total
+                        </td>
+                        <td className="border border-black p-1.5 text-right font-bold">
+                          {invoiceData.totalQty} PC
+                        </td>
+                        <td colSpan={3} className="border border-black p-1.5" />
+                        <td className="border border-black p-1.5 text-right font-bold text-sm">
+                          ₹{fmtCurrency(invoiceData.grandTotal)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-gray-200">
-                  <span className="font-bold text-gray-600">Grand Total</span>
-                  <span className="text-lg font-black text-orange-600 tabular-nums">
-                    ₹{toSafeNumber(invoiceOrder.total, 0).toLocaleString("en-IN")}
-                  </span>
+                <table className="w-full border-collapse border border-black border-t-0">
+                  <tbody>
+                    <tr>
+                      <td className="border border-black px-2 py-1.5 align-top">
+                        <div className="text-[11px]">
+                          Amount Chargeable (in words)
+                        </div>
+                        <div className="font-bold text-[13px]">
+                          {amountInWords(invoiceData.grandTotal)}
+                        </div>
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-right text-[11px] align-top w-24">
+                        E. &amp; O.E
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <table className="w-full border-collapse border border-black border-t-0">
+                  <thead>
+                    <tr className="text-[11px]">
+                      <th className="border border-black p-1.5 text-left">
+                        HSN/SAC
+                      </th>
+                      <th className="border border-black p-1.5 text-right">
+                        Taxable Value
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="border border-black p-1.5">
+                        {SELLER_INFO.hsn}
+                      </td>
+                      <td className="border border-black p-1.5 text-right">
+                        {fmtCurrency(invoiceData.grandTotal)}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="border border-black p-1.5 text-right font-bold">
+                        Total
+                      </td>
+                      <td className="border border-black p-1.5 text-right font-bold">
+                        {fmtCurrency(invoiceData.grandTotal)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div className="border border-black border-t-0 p-2">
+                  <div>
+                    Tax Amount (in words) : <strong>NIL</strong>
+                  </div>
+                  <div className="mt-2 font-bold">Declaration</div>
+                  <div className="font-bold">Terms &amp; Conditions</div>
+                  <ul className="mt-1 mb-0 pl-4 list-disc text-[11px] leading-relaxed">
+                    {INVOICE_TERMS.map((term) => (
+                      <li key={term}>{term}</li>
+                    ))}
+                  </ul>
+                  <div className="text-right mt-3">
+                    <div className="font-bold">for {SELLER_INFO.name}</div>
+                    <div className="mt-7 text-[11px]">Authorised Signatory</div>
+                  </div>
                 </div>
+
+                <p className="text-center text-xs mt-2.5 mb-0">
+                  This is a Computer Generated Invoice
+                </p>
               </div>
 
               <div className="zd-no-print px-5 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2.5 shrink-0">
