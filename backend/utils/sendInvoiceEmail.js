@@ -339,7 +339,7 @@ const buildInvoicePdfBase64 = (order, meta) => {
     T(X0 + 25, TOP + 65, "Accessories", { size: 6, align: "center" });
   }
 
-const textStartX = X0 + 54;
+const textStartX = X0 + 60;
   let sy = TOP + 14;
   T(textStartX, sy, SELLER.name, { size: 10, bold: true });
   sy += 11;
