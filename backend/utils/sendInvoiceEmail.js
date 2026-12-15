@@ -321,8 +321,8 @@ const buildInvoicePdfBase64 = (order, meta) => {
   if (logoBuf) {
     const imgX = X0 + 5;
     const imgY = TOP + 7;
-    const imgW = 44;
-    const imgH = 30;
+    const imgW = 45;
+    const imgH = 28;
     const pdfImgBottomY = PAGE_H - (imgY + imgH);
     ops.push(
       `q ${imgW} 0 0 ${imgH} ${imgX} ${pdfImgBottomY.toFixed(2)} cm /Im1 Do Q`
@@ -339,7 +339,7 @@ const buildInvoicePdfBase64 = (order, meta) => {
     T(X0 + 25, TOP + 65, "Accessories", { size: 6, align: "center" });
   }
 
-  const textStartX = X0 + 46;
+const textStartX = X0 + 54;
   let sy = TOP + 14;
   T(textStartX, sy, SELLER.name, { size: 10, bold: true });
   sy += 11;
