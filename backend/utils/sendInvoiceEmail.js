@@ -12,14 +12,16 @@ const resolveEmailLogoUrl = () => {
     .trim()
     .replace(/\/+$/, "");
 
-  return baseUrl ? `${baseUrl}/zd-logo.jpeg` : "";
+  return baseUrl
+    ? `${baseUrl}/zd-logo.jpeg`
+    : "https://zd-mobiles.vercel.app/zd-logo.jpeg";
 };
 
 const SELLER = {
   name: "ZD MOBILE",
   tagline: "Mobile & Accessories",
   logoPath: "/zd-logo.jpeg", // public/zd-logo.jpeg
-  logoUrl: resolveEmailLogoUrl(), // e.g. "https://your-domain.com/zd-logo.jpeg"
+  logoUrl: resolveEmailLogoUrl(),
   addressLines: [
     "Amar General Store, GROUND FLOOR",
     "G-41, Raas Ul Assad Town, OPPO CHAMPA MASJID,",
@@ -594,9 +596,9 @@ const buildInvoiceHtml = (order, meta) => {
   const rows = buildItemRows(meta.items);
   const b = "border:1px solid #000;";
 
-  const sellerBrandHtml = SELLER.logoUrl
-    ? `<img src="${escapeHtml(SELLER.logoUrl)}" alt="${escapeHtml(SELLER.name)}" style="max-height:46px;max-width:125px;object-fit:contain;display:block;margin-bottom:4px;" />`
-    : `<div style="display:inline-block;background:#111827;color:#ffffff;font-weight:700;font-size:15px;padding:6px 10px;margin-bottom:4px;">ZD</div>`;
+  const sellerLogoHtml = SELLER.logoUrl
+    ? `<img src="${escapeHtml(SELLER.logoUrl)}" alt="${escapeHtml(SELLER.name)}" style="max-height:46px;max-width:120px;object-fit:contain;display:block;margin-bottom:6px;" />`
+    : "";
 
   const itemRowsHtml = rows
     .map(
@@ -661,7 +663,7 @@ const buildInvoiceHtml = (order, meta) => {
     <table style="width:100%;border-collapse:collapse;${b}">
       <tr>
         <td rowspan="3" style="${b}padding:8px;vertical-align:top;width:50%;">
-          ${sellerBrandHtml}
+          ${sellerLogoHtml}
           <div style="font-weight:700;font-size:14px;">${escapeHtml(SELLER.name)}</div>
           ${SELLER.addressLines.map((l) => `<div>${escapeHtml(l)}</div>`).join("")}
           <div>GSTIN/UIN: ${SELLER.gstin}</div>
