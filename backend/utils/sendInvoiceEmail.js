@@ -20,7 +20,7 @@ const resolveEmailLogoUrl = () => {
 const SELLER = {
   name: "ZD MOBILE",
   tagline: "Mobile & Accessories",
-  logoPath: "/zd-logo.jpeg", // public/zd-logo.jpeg
+  logoPath: "/zd-logo.jpeg", // frontend/public/zd-logo.jpeg
   logoUrl: resolveEmailLogoUrl(),
   addressLines: [
     "Amar General Store, GROUND FLOOR",
