@@ -121,7 +121,7 @@ const toSafeNumber = (val, fallback = 0) => {
   return Number.isFinite(num) ? num : fallback;
 };
 
-const fmtCurrency = (num = 0) =>
+const fmtAmount = (num = 0) =>
   toSafeNumber(num, 0).toLocaleString("en-IN", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -197,10 +197,10 @@ const amountInWords = (amount = 0) => {
   return `${out} Only`;
 };
 
-const formatInvoiceShortDate = (raw) => {
-  const d = raw ? new Date(raw) : new Date();
-  if (Number.isNaN(d.getTime())) return String(raw || "");
-  return d
+const formatInvoiceDate = (raw) => {
+  const date = raw ? new Date(raw) : new Date();
+  if (Number.isNaN(date.getTime())) return String(raw || "");
+  return date
     .toLocaleDateString("en-GB", {
       day: "2-digit",
       month: "short",
@@ -627,21 +627,36 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
     }
   };
 
-  const invoiceData = useMemo(() => {
+  const invoiceMeta = useMemo(() => {
     if (!invoiceOrder) return null;
     const rawItems = Array.isArray(invoiceOrder.items) ? invoiceOrder.items : [];
-    const normalizedItems = rawItems.map((it, idx) => {
-      const qty = Math.max(1, toSafeNumber(it.qty, 1));
-      const price = Math.max(0, toSafeNumber(it.price, 0));
+    const rows = rawItems.map((item, idx) => {
+      const qty = Math.max(1, toSafeNumber(item.qty, 1));
+      const price = Math.max(0, toSafeNumber(item.price, 0));
       const lineTotal =
-        it.lineTotal !== undefined ? toSafeNumber(it.lineTotal, price * qty) : price * qty;
-      const spec = [it.brand, it.variant, it.color].filter(Boolean).join(" - ");
-      const units = normalizeItemUnits(it.units);
+        item.lineTotal !== undefined
+          ? toSafeNumber(item.lineTotal, price * qty)
+          : price * qty;
+      const spec = [item.brand, item.variant, item.color]
+        .filter(Boolean)
+        .join(" - ");
+      const units = normalizeItemUnits(item.units);
+      const batchLines = units
+        .map((u) => {
+          const parts = [
+            u?.imei1 ? `IMEI 1: ${u.imei1}` : "",
+            u?.imei2 ? `IMEI 2: ${u.imei2}` : "",
+            u?.serialNumber ? `Serial: ${u.serialNumber}` : "",
+          ].filter(Boolean);
+          return parts.length ? `Batch : ${parts.join(" / ")}` : "";
+        })
+        .filter(Boolean);
+
       return {
-        key: it._id || it.productId || `inv_${idx}`,
-        title: it.title || "Item",
+        key: item._id || item.productId || `inv_row_${idx}`,
+        title: String(item.title || "Item"),
         spec,
-        units,
+        batchLines,
         qty,
         price,
         lineTotal,
@@ -653,23 +668,23 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
       0,
       toSafeNumber(invoiceOrder.couponDiscount, 0)
     );
-    const itemsSum = normalizedItems.reduce((s, r) => s + r.lineTotal, 0);
+    const itemsTotal = rows.reduce((sum, r) => sum + r.lineTotal, 0);
     const grandTotal = Math.max(
       0,
       toSafeNumber(
         invoiceOrder.total ?? invoiceOrder.totalAmount,
-        itemsSum + deliveryFee - couponDiscount
+        itemsTotal + deliveryFee - couponDiscount
       )
     );
-    const totalQty = normalizedItems.reduce((s, r) => s + r.qty, 0);
-    const invoiceDate = formatInvoiceShortDate(
+    const totalQty = rows.reduce((sum, r) => sum + r.qty, 0);
+    const invoiceDate = formatInvoiceDate(
       invoiceOrder.deliveredAt || invoiceOrder.createdAt
     );
 
     return {
       orderNum: invoiceOrder.id,
       invoiceDate,
-      items: normalizedItems,
+      rows,
       deliveryFee,
       couponDiscount,
       grandTotal,
@@ -1356,7 +1371,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
       </div>
 
       {invoiceOrder &&
-        invoiceData &&
+        invoiceMeta &&
         String(invoiceOrder.status || "").trim().toLowerCase() ===
           "delivered" &&
         createPortal(
@@ -1371,10 +1386,10 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
               <div className="zd-no-print px-5 py-3 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
                 <div>
                   <p className="text-[10px] font-extrabold uppercase tracking-wider text-orange-400">
-                    ZD Mobile &amp; Accessories • Tax Invoice Preview
+                    ZD Mobile &amp; Accessories • Tax Invoice
                   </p>
                   <p className="text-xs text-slate-300">
-                    Order #{invoiceData.orderNum} • Delivered Receipt
+                    Order #{invoiceMeta.orderNum} • Delivered Receipt
                   </p>
                 </div>
                 <button
@@ -1391,7 +1406,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                 <div className="text-center font-bold text-base leading-tight">
                   Tax Invoice
                 </div>
-                <div className="text-center text-[11px] mb-1.5">
+                <div className="text-center text-[11px] mb-1">
                   Customer Copy
                 </div>
 
@@ -1406,15 +1421,15 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                           <img
                             src={SELLER_INFO.logoSrc}
                             alt={SELLER_INFO.name}
-                            className="w-[45px] h-[28px] object-contain block float-left"
+                            className="w-[45px] h-[28px] object-contain block float-left mb-1.5"
                           />
                           <div className="ml-[60px]">
                             <div className="font-bold text-sm leading-snug">
                               {SELLER_INFO.name}
                             </div>
-                            {SELLER_INFO.addressLines.map((line) => (
-                              <div key={line} className="leading-snug">
-                                {line}
+                            {SELLER_INFO.addressLines.map((ln) => (
+                              <div key={ln} className="leading-snug">
+                                {ln}
                               </div>
                             ))}
                             <div className="leading-snug">
@@ -1429,41 +1444,44 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       </td>
                       <td className="border border-black px-2 py-1 align-top text-[11px] w-1/4">
                         Invoice No.
-                        <div className="text-xs sm:text-[13px] font-bold mt-0.5">
-                          {invoiceData.orderNum}
+                        <div className="text-[13px] font-bold">
+                          {invoiceMeta.orderNum}
                         </div>
                       </td>
                       <td className="border border-black px-2 py-1 align-top text-[11px] w-1/4">
                         Dated
-                        <div className="text-xs sm:text-[13px] font-bold mt-0.5">
-                          {invoiceData.invoiceDate}
+                        <div className="text-[13px] font-bold">
+                          {invoiceMeta.invoiceDate}
                         </div>
                       </td>
                     </tr>
                     <tr>
                       <td className="border border-black px-2 py-1 align-top text-[11px]">
                         Mode/Terms of Payment
-                        <div className="text-xs sm:text-[13px] font-bold mt-0.5">
+                        <div className="text-[13px] font-bold">
                           {invoiceOrder.paymentMethod || ""}
                         </div>
                       </td>
                       <td className="border border-black px-2 py-1 align-top text-[11px]">
                         Delivery Note
-                        <div className="text-xs sm:text-[13px] font-bold mt-0.5" />
+                        <div className="text-[13px] font-bold" />
                       </td>
                     </tr>
                     <tr>
                       <td className="border border-black px-2 py-1 align-top text-[11px]">
                         Buyer&apos;s Order No.
-                        <div className="text-xs sm:text-[13px] font-bold mt-0.5" />
+                        <div className="text-[13px] font-bold" />
                       </td>
                       <td className="border border-black px-2 py-1 align-top text-[11px]">
                         Destination
-                        <div className="text-xs sm:text-[13px] font-bold mt-0.5" />
+                        <div className="text-[13px] font-bold" />
                       </td>
                     </tr>
                     <tr>
-                      <td colSpan={3} className="border border-black p-2 align-top">
+                      <td
+                        colSpan={3}
+                        className="border border-black p-2 align-top"
+                      >
                         <div className="text-[11px]">Consignee (Ship to)</div>
                         <div className="font-bold">
                           {String(invoiceOrder.customerName || "-").toUpperCase()}
@@ -1481,7 +1499,10 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       </td>
                     </tr>
                     <tr>
-                      <td colSpan={3} className="border border-black p-2 align-top">
+                      <td
+                        colSpan={3}
+                        className="border border-black p-2 align-top"
+                      >
                         <div className="text-[11px]">Buyer (Bill to)</div>
                         <div className="font-bold">
                           {String(invoiceOrder.customerName || "-").toUpperCase()}
@@ -1504,85 +1525,75 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse border border-black border-t-0 min-w-[560px]">
                     <thead>
-                      <tr className="bg-gray-100 text-[11px]">
-                        <th className="border border-black p-1.5 text-center w-12">
+                      <tr className="bg-gray-100 text-xs">
+                        <th className="border border-black p-1.5 text-center">
                           SI No.
                         </th>
                         <th className="border border-black p-1.5 text-left">
                           Description of Goods
                         </th>
-                        <th className="border border-black p-1.5 text-left w-24">
+                        <th className="border border-black p-1.5 text-left">
                           HSN/SAC
                         </th>
-                        <th className="border border-black p-1.5 text-right w-20">
+                        <th className="border border-black p-1.5 text-right">
                           Quantity
                         </th>
-                        <th className="border border-black p-1.5 text-right w-24">
+                        <th className="border border-black p-1.5 text-right">
                           Rate
                         </th>
-                        <th className="border border-black p-1.5 text-center w-12">
+                        <th className="border border-black p-1.5 text-center">
                           per
                         </th>
-                        <th className="border border-black p-1.5 text-center w-14">
+                        <th className="border border-black p-1.5 text-center">
                           Disc. %
                         </th>
-                        <th className="border border-black p-1.5 text-right w-28">
+                        <th className="border border-black p-1.5 text-right">
                           Amount
                         </th>
                       </tr>
                     </thead>
                     <tbody>
-                      {invoiceData.items.map((row, idx) => (
-                        <tr key={row.key}>
+                      {invoiceMeta.rows.map((r, idx) => (
+                        <tr key={r.key}>
                           <td className="border border-black p-1.5 text-center align-top">
                             {idx + 1}
                           </td>
                           <td className="border border-black p-1.5 align-top">
-                            <div className="font-bold">{row.title}</div>
-                            {row.spec && (
+                            <div className="font-bold">{r.title}</div>
+                            {r.spec && (
                               <div className="text-[11px] text-gray-700">
-                                {row.spec}
+                                {r.spec}
                               </div>
                             )}
-                            {row.units.map((u, uIdx) => {
-                              const batchText = [
-                                u.imei1 ? `IMEI 1: ${u.imei1}` : "",
-                                u.imei2 ? `IMEI 2: ${u.imei2}` : "",
-                                u.serialNumber ? `Serial: ${u.serialNumber}` : "",
-                              ]
-                                .filter(Boolean)
-                                .join(" / ");
-                              if (!batchText) return null;
-                              return (
-                                <div
-                                  key={u.unitNumber || uIdx + 1}
-                                  className="text-[11px] text-gray-700"
-                                >
-                                  Batch : {batchText}
-                                </div>
-                              );
-                            })}
+                            {r.batchLines.map((b) => (
+                              <div
+                                key={b}
+                                className="text-[11px] text-gray-700"
+                              >
+                                {b}
+                              </div>
+                            ))}
                           </td>
                           <td className="border border-black p-1.5 align-top">
                             {SELLER_INFO.hsn}
                           </td>
                           <td className="border border-black p-1.5 text-right align-top font-bold">
-                            {row.qty} PC
+                            {r.qty} PC
                           </td>
                           <td className="border border-black p-1.5 text-right align-top">
-                            {fmtCurrency(row.price)}
+                            {fmtAmount(r.price)}
                           </td>
                           <td className="border border-black p-1.5 text-center align-top">
                             PC
                           </td>
                           <td className="border border-black p-1.5 text-center align-top" />
                           <td className="border border-black p-1.5 text-right align-top font-bold">
-                            {fmtCurrency(row.lineTotal)}
+                            {fmtAmount(r.lineTotal)}
                           </td>
                         </tr>
                       ))}
 
-                      {invoiceData.deliveryFee > 0 && (
+                      {invoiceMeta.deliveryFee > 0 && (
                         <tr>
                           <td className="border border-black p-1.5" />
                           <td className="border border-black p-1.5 font-bold">
@@ -1594,12 +1605,12 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                           <td className="border border-black p-1.5" />
                           <td className="border border-black p-1.5" />
                           <td className="border border-black p-1.5 text-right font-bold">
-                            {fmtCurrency(invoiceData.deliveryFee)}
+                            {fmtAmount(invoiceMeta.deliveryFee)}
                           </td>
                         </tr>
                       )}
 
-                      {invoiceData.couponDiscount > 0 && (
+                      {invoiceMeta.couponDiscount > 0 && (
                         <tr>
                           <td className="border border-black p-1.5" />
                           <td className="border border-black p-1.5 font-bold">
@@ -1612,7 +1623,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                           <td className="border border-black p-1.5" />
                           <td className="border border-black p-1.5" />
                           <td className="border border-black p-1.5 text-right font-bold">
-                            -{fmtCurrency(invoiceData.couponDiscount)}
+                            -{fmtAmount(invoiceMeta.couponDiscount)}
                           </td>
                         </tr>
                       )}
@@ -1625,11 +1636,11 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                           Total
                         </td>
                         <td className="border border-black p-1.5 text-right font-bold">
-                          {invoiceData.totalQty} PC
+                          {invoiceMeta.totalQty} PC
                         </td>
                         <td colSpan={3} className="border border-black p-1.5" />
                         <td className="border border-black p-1.5 text-right font-bold text-sm">
-                          ₹{fmtCurrency(invoiceData.grandTotal)}
+                          ₹{fmtAmount(invoiceMeta.grandTotal)}
                         </td>
                       </tr>
                     </tbody>
@@ -1644,10 +1655,10 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                           Amount Chargeable (in words)
                         </div>
                         <div className="font-bold text-[13px]">
-                          {amountInWords(invoiceData.grandTotal)}
+                          {amountInWords(invoiceMeta.grandTotal)}
                         </div>
                       </td>
-                      <td className="border border-black px-2 py-1.5 text-right text-[11px] align-top w-24">
+                      <td className="border border-black px-2 py-1.5 text-right text-[11px] align-top">
                         E. &amp; O.E
                       </td>
                     </tr>
@@ -1656,7 +1667,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
 
                 <table className="w-full border-collapse border border-black border-t-0">
                   <thead>
-                    <tr className="text-[11px]">
+                    <tr className="text-xs">
                       <th className="border border-black p-1.5 text-left">
                         HSN/SAC
                       </th>
@@ -1671,7 +1682,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                         {SELLER_INFO.hsn}
                       </td>
                       <td className="border border-black p-1.5 text-right">
-                        {fmtCurrency(invoiceData.grandTotal)}
+                        {fmtAmount(invoiceMeta.grandTotal)}
                       </td>
                     </tr>
                     <tr>
@@ -1679,7 +1690,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                         Total
                       </td>
                       <td className="border border-black p-1.5 text-right font-bold">
-                        {fmtCurrency(invoiceData.grandTotal)}
+                        {fmtAmount(invoiceMeta.grandTotal)}
                       </td>
                     </tr>
                   </tbody>
@@ -1696,7 +1707,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       <li key={term}>{term}</li>
                     ))}
                   </ul>
-                  <div className="text-right mt-3">
+                  <div className="text-right mt-3.5">
                     <div className="font-bold">for {SELLER_INFO.name}</div>
                     <div className="mt-7 text-[11px]">Authorised Signatory</div>
                   </div>
