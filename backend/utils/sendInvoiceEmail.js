@@ -321,7 +321,7 @@ const buildInvoicePdfBase64 = (order, meta) => {
   if (logoBuf) {
     const imgX = X0 + 5;
     const imgY = TOP + 7;
-    const imgW = 34;
+    const imgW = 38;
     const imgH = 34;
     const pdfImgBottomY = PAGE_H - (imgY + imgH);
     ops.push(
