@@ -59,7 +59,7 @@ const formatInvoiceDate = (d) => {
       year: "2-digit",
       timeZone: "Asia/Kolkata",
     })
-    .replace(/ /g, "-"); // 12-Dec-26
+    .replace(/ /g, "-"); // 15-Dec-26
 };
 
 // Indian number system -> words
@@ -180,12 +180,31 @@ const toPdfSafeText = (val = "") =>
     .trim();
 
 const textWidth = (s = "", size = 8.5, bold = false) =>
-  String(s).length * size * (bold ? 0.55 : 0.5);
+  String(s).length * size * (bold ? 0.54 : 0.49);
 
 const wrapByWidth = (text = "", maxWidth = 200, size = 8.5, bold = false) => {
   const words = String(text ?? "").replace(/\s+/g, " ").trim().split(" ");
   const lines = [];
   let cur = "";
+
+  const pushChunkedWord = (word) => {
+    if (textWidth(word, size, bold) <= maxWidth) {
+      cur = word;
+      return;
+    }
+    let part = "";
+    for (const ch of word) {
+      const nextPart = part + ch;
+      if (textWidth(nextPart, size, bold) <= maxWidth) {
+        part = nextPart;
+      } else {
+        if (part) lines.push(part);
+        part = ch;
+      }
+    }
+    cur = part;
+  };
+
   for (const w of words) {
     if (!w) continue;
     const next = cur ? `${cur} ${w}` : w;
@@ -193,7 +212,7 @@ const wrapByWidth = (text = "", maxWidth = 200, size = 8.5, bold = false) => {
       cur = next;
     } else {
       if (cur) lines.push(cur);
-      cur = w;
+      pushChunkedWord(w);
     }
   }
   if (cur) lines.push(cur);
@@ -209,7 +228,7 @@ const buildInvoicePdfBase64 = (order, meta) => {
     const { size = 8.5, bold = false, align = "left", color = "0 0 0" } = o;
     const safe = toPdfSafeText(s);
     if (!safe) return;
-    const w = textWidth(s, size, bold);
+    const w = textWidth(safe, size, bold);
     let px = x;
     if (align === "right") px = x - w;
     if (align === "center") px = x - w / 2;
@@ -228,13 +247,13 @@ const buildInvoicePdfBase64 = (order, meta) => {
   const X1 = 565;
   const MID = 300;
 
-  T(PAGE_W / 2, 36, "Tax Invoice", { size: 13, bold: true, align: "center" });
-  T(PAGE_W / 2, 48, "Customer Copy", { size: 8, align: "center" });
+  T(PAGE_W / 2, 34, "Tax Invoice", { size: 13, bold: true, align: "center" });
+  T(PAGE_W / 2, 46, "Customer Copy", { size: 8, align: "center" });
 
-  const TOP = 56;
-  const SELLER_B = 136;
-  const CONSIGNEE_B = 202;
-  const BUYER_B = 268;
+  const TOP = 54;
+  const SELLER_B = 134;
+  const CONSIGNEE_B = 200;
+  const BUYER_B = 266;
 
   F(X0 + 5, TOP + 6, 40, 40);
   T(X0 + 25, TOP + 31, "ZD", {
@@ -328,64 +347,67 @@ const buildInvoicePdfBase64 = (order, meta) => {
   L(X0, BUYER_B, X1, BUYER_B);
   L(MID, TOP, MID, BUYER_B);
 
+  // Clean column boundaries so Quantity, Rate, per, Disc. %, and Amount don't crowd
   const C = {
     sl: X0,
-    desc: 55,
-    hsn: 285,
-    qty: 345,
-    rate: 405,
-    per: 462,
-    disc: 490,
-    amt: 525,
+    desc: 54,
+    hsn: 266,
+    qty: 314,
+    rate: 362,
+    per: 422,
+    disc: 448,
+    amt: 486,
     end: X1,
   };
   const HEAD_H = 18;
   const HEAD_Y = BUYER_B;
-  T(C.sl + 3, HEAD_Y + 12, "SI No.", { size: 7.5 });
-  T(C.desc + 40, HEAD_Y + 12, "Description of Goods", { size: 8 });
-  T(C.hsn + 3, HEAD_Y + 12, "HSN/SAC", { size: 8 });
-  T(C.qty + 3, HEAD_Y + 12, "Quantity", { size: 8 });
-  T(C.rate + 3, HEAD_Y + 12, "Rate", { size: 8 });
-  T(C.per + 3, HEAD_Y + 12, "per", { size: 8 });
-  T(C.disc + 3, HEAD_Y + 12, "Disc. %", { size: 7.5 });
-  T(C.amt + 8, HEAD_Y + 12, "Amount", { size: 8 });
+  T(C.sl + 4, HEAD_Y + 12, "SI No.", { size: 7.5 });
+  T(C.desc + 6, HEAD_Y + 12, "Description of Goods", { size: 8, bold: true });
+  T(C.hsn + 4, HEAD_Y + 12, "HSN/SAC", { size: 7.5 });
+  T(C.qty + 4, HEAD_Y + 12, "Quantity", { size: 7.5 });
+  T(C.rate + 4, HEAD_Y + 12, "Rate", { size: 7.5 });
+  T(C.per + 4, HEAD_Y + 12, "per", { size: 7.5 });
+  T(C.disc + 3, HEAD_Y + 12, "Disc. %", { size: 7 });
+  T(C.end - 6, HEAD_Y + 12, "Amount", { size: 7.5, align: "right" });
   L(X0, HEAD_Y + HEAD_H, X1, HEAD_Y + HEAD_H);
 
   const rows = buildItemRows(meta.items);
-  const descWidth = C.hsn - C.desc - 8;
-  let ry = HEAD_Y + HEAD_H + 4;
-  const bodyStart = ry - 4;
+  const descWidth = C.hsn - C.desc - 10;
+  let ry = HEAD_Y + HEAD_H + 5;
+  const bodyStart = ry - 5;
 
   const drawRow = (no, lines, qtyTxt, rateTxt, amtTxt, hsn) => {
     const startY = ry;
-    T(C.sl + 8, startY + 8, String(no), { size: 8.5 });
-    let ly = startY + 8;
+    if (no !== "") T(C.sl + 10, startY + 9, String(no), { size: 8.5 });
+    let ly = startY + 9;
     lines.forEach((ln) => {
-      T(C.desc + 3, ly, ln.text, {
+      T(C.desc + 5, ly, ln.text, {
         size: ln.size || 8.5,
         bold: !!ln.bold,
       });
-      ly += ln.gap || 10;
+      ly += ln.gap || 10.5;
     });
-    if (hsn) T(C.hsn + 3, startY + 8, hsn, { size: 8 });
+    if (hsn) T(C.hsn + 4, startY + 9, hsn, { size: 8 });
     if (qtyTxt) {
-      T(C.rate - 4, startY + 8, qtyTxt, {
+      T(C.rate - 5, startY + 9, qtyTxt, {
         size: 8.5,
         bold: true,
         align: "right",
       });
-      T(C.rate - 4, startY + 18, qtyTxt, { size: 8, align: "right" });
+      T(C.rate - 5, startY + 20, qtyTxt, { size: 8, align: "right" });
     }
-    if (rateTxt)
-      T(C.per - 4, startY + 8, rateTxt, { size: 8.5, align: "right" });
-    if (rateTxt) T(C.per + 3, startY + 8, "PC", { size: 8.5 });
-    if (amtTxt)
-      T(C.end - 4, startY + 8, amtTxt, {
+    if (rateTxt) {
+      T(C.per - 5, startY + 9, rateTxt, { size: 8.5, align: "right" });
+      T(C.per + 6, startY + 9, "PC", { size: 8.5 });
+    }
+    if (amtTxt) {
+      T(C.end - 5, startY + 9, amtTxt, {
         size: 8.5,
         bold: true,
         align: "right",
       });
-    ry = Math.max(ly, startY + 24) + 4;
+    }
+    ry = Math.max(ly, startY + 26) + 5;
   };
 
   rows.forEach((r, idx) => {
@@ -434,18 +456,18 @@ const buildInvoicePdfBase64 = (order, meta) => {
     );
   }
 
-  const bodyEnd = Math.max(ry, bodyStart + 90);
+  const bodyEnd = Math.max(ry, bodyStart + 84);
   const totalQty = rows.reduce((s, r) => s + r.qty, 0);
 
   L(X0, bodyEnd, X1, bodyEnd);
-  T(C.hsn + 50, bodyEnd + 13, "Total", { size: 8.5, align: "right" });
-  T(C.rate - 4, bodyEnd + 13, `${totalQty} PC`, {
+  T(C.qty - 6, bodyEnd + 13, "Total", { size: 8.5, align: "right" });
+  T(C.rate - 5, bodyEnd + 13, `${totalQty} PC`, {
     size: 8.5,
     bold: true,
     align: "right",
   });
-  T(C.end - 4, bodyEnd + 14, formatPdfMoney(meta.grandTotal), {
-    size: 10,
+  T(C.end - 5, bodyEnd + 13, formatPdfMoney(meta.grandTotal), {
+    size: 9.5,
     bold: true,
     align: "right",
   });
@@ -464,21 +486,21 @@ const buildInvoicePdfBase64 = (order, meta) => {
   wy += 8;
   L(X0, wy, X1, wy);
 
-  const TV = 480;
-  T(TV + 40, wy + 11, "Taxable", { size: 7.5, align: "center" });
-  T(TV + 40, wy + 20, "Value", { size: 7.5, align: "center" });
+  const TV = 475;
+  T(TV + 45, wy + 11, "Taxable", { size: 7.5, align: "center" });
+  T(TV + 45, wy + 20, "Value", { size: 7.5, align: "center" });
   T((X0 + TV) / 2, wy + 15, "HSN/SAC", { size: 8, align: "center" });
   const hsnRowY = wy + 26;
   L(X0, hsnRowY, X1, hsnRowY);
   T(X0 + 4, hsnRowY + 11, SELLER.hsn, { size: 8.5 });
-  T(X1 - 4, hsnRowY + 11, fmtAmount(meta.grandTotal), {
+  T(X1 - 5, hsnRowY + 11, fmtAmount(meta.grandTotal), {
     size: 8.5,
     align: "right",
   });
   const hsnTotY = hsnRowY + 16;
   L(X0, hsnTotY, X1, hsnTotY);
-  T(TV - 6, hsnTotY + 11, "Total", { size: 8.5, align: "right" });
-  T(X1 - 4, hsnTotY + 11, fmtAmount(meta.grandTotal), {
+  T(TV - 8, hsnTotY + 11, "Total", { size: 8.5, align: "right" });
+  T(X1 - 5, hsnTotY + 11, fmtAmount(meta.grandTotal), {
     size: 8.5,
     bold: true,
     align: "right",
@@ -490,28 +512,29 @@ const buildInvoicePdfBase64 = (order, meta) => {
   T(X0 + 4, hsnEnd + 11, "Tax Amount (in words) :", { size: 8 });
   T(X0 + 108, hsnEnd + 11, "NIL", { size: 8.5, bold: true });
   let ty = hsnEnd + 24;
-  T(X0 + 4, ty, "Declaration", { size: 8 });
+  T(X0 + 4, ty, "Declaration", { size: 8, bold: true });
   ty += 10;
-  T(X0 + 4, ty, "Terms & Conditions", { size: 8 });
+  T(X0 + 4, ty, "Terms & Conditions", { size: 8, bold: true });
   ty += 10;
 
-  const TERMS_W = 365;
+  const TERMS_W = 370;
   TERMS.forEach((t) => {
     wrapByWidth(t, TERMS_W, 7.0).forEach((ln, i) => {
       T(X0 + 4, ty, `${i === 0 ? "- " : "  "}${ln}`, { size: 7.0 });
       ty += 8.2;
     });
   });
-  ty += 4;
+  ty += 6;
 
-  T(X1 - 4, ty - 28, "for ZD MOBILE", {
+  const SIG_X = 410;
+  L(SIG_X, ty - 28, X1, ty - 28);
+  T(X1 - 6, ty - 18, "for ZD MOBILE", {
     size: 8.5,
     bold: true,
     align: "right",
   });
-  T(X1 - 4, ty, "Authorised Signatory", { size: 8, align: "right" });
-  const boxEnd = ty + 6;
-  L(MID + 60, ty - 34, X1, ty - 34);
+  T(X1 - 6, ty + 4, "Authorised Signatory", { size: 8, align: "right" });
+  const boxEnd = Math.max(ty + 10, hsnEnd + 135);
 
   R(X0, TOP, X1 - X0, boxEnd - TOP);
 
