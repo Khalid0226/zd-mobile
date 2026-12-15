@@ -322,7 +322,7 @@ const buildInvoicePdfBase64 = (order, meta) => {
     const imgX = X0 + 5;
     const imgY = TOP + 7;
     const imgW = 44;
-    const imgH = 34;
+    const imgH = 30;
     const pdfImgBottomY = PAGE_H - (imgY + imgH);
     ops.push(
       `q ${imgW} 0 0 ${imgH} ${imgX} ${pdfImgBottomY.toFixed(2)} cm /Im1 Do Q`
