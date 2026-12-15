@@ -2,9 +2,24 @@
 // ZD MOBILE - Tax Invoice (email HTML + PDF attachment)
 // ---------------------------------------------------------------
 
+const resolveEmailLogoUrl = () => {
+  const direct = String(process.env.INVOICE_LOGO_URL || "").trim();
+  if (direct) return direct;
+
+  const baseUrl = String(
+    process.env.FRONTEND_URL || process.env.PUBLIC_APP_URL || ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+
+  return baseUrl ? `${baseUrl}/zd-logo.jpeg` : "";
+};
+
 const SELLER = {
   name: "ZD MOBILE",
   tagline: "Mobile & Accessories",
+  logoPath: "/zd-logo.jpeg", // public/zd-logo.jpeg
+  logoUrl: resolveEmailLogoUrl(), // e.g. "https://your-domain.com/zd-logo.jpeg"
   addressLines: [
     "Amar General Store, GROUND FLOOR",
     "G-41, Raas Ul Assad Town, OPPO CHAMPA MASJID,",
@@ -347,7 +362,6 @@ const buildInvoicePdfBase64 = (order, meta) => {
   L(X0, BUYER_B, X1, BUYER_B);
   L(MID, TOP, MID, BUYER_B);
 
-  // Clean column boundaries so Quantity, Rate, per, Disc. %, and Amount don't crowd
   const C = {
     sl: X0,
     desc: 54,
@@ -580,6 +594,10 @@ const buildInvoiceHtml = (order, meta) => {
   const rows = buildItemRows(meta.items);
   const b = "border:1px solid #000;";
 
+  const sellerBrandHtml = SELLER.logoUrl
+    ? `<img src="${escapeHtml(SELLER.logoUrl)}" alt="${escapeHtml(SELLER.name)}" style="max-height:46px;max-width:125px;object-fit:contain;display:block;margin-bottom:4px;" />`
+    : `<div style="display:inline-block;background:#111827;color:#ffffff;font-weight:700;font-size:15px;padding:6px 10px;margin-bottom:4px;">ZD</div>`;
+
   const itemRowsHtml = rows
     .map(
       (r, idx) => `
@@ -643,7 +661,8 @@ const buildInvoiceHtml = (order, meta) => {
     <table style="width:100%;border-collapse:collapse;${b}">
       <tr>
         <td rowspan="3" style="${b}padding:8px;vertical-align:top;width:50%;">
-          <div style="font-weight:700;font-size:14px;">${SELLER.name}</div>
+          ${sellerBrandHtml}
+          <div style="font-weight:700;font-size:14px;">${escapeHtml(SELLER.name)}</div>
           ${SELLER.addressLines.map((l) => `<div>${escapeHtml(l)}</div>`).join("")}
           <div>GSTIN/UIN: ${SELLER.gstin}</div>
           <div>State Name : ${SELLER.state}, Code : ${SELLER.stateCode}</div>
