@@ -8,6 +8,9 @@ const DEFAULT_PINCODE = "380021";
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
 
+const isAdminUser = (user) =>
+  String(user?.role || "").trim().toLowerCase() === "admin";
+
 const normalizePincode = (rawPin, fallback = DEFAULT_PINCODE) => {
   if (rawPin === undefined || rawPin === null) return fallback;
   return String(rawPin).replace(/\D/g, "").slice(0, 6);
@@ -230,6 +233,13 @@ export const forgotPassword = async (req, res) => {
       });
     }
 
+    if (isAdminUser(user)) {
+      return res.status(403).json({
+        ok: false,
+        message: "Admin account ke liye Forgot Password allowed nahi hai.",
+      });
+    }
+
     if (user.isActive === false || user.isBlocked === true) {
       return res.status(403).json({
         ok: false,
@@ -283,7 +293,21 @@ export const verifyResetOtp = async (req, res) => {
     }
 
     const user = await User.findOne({ email: cleanEmail });
-    if (!user || !user.resetOtpHash || !user.resetOtpExpires) {
+    if (!user) {
+      return res.status(400).json({
+        ok: false,
+        message: "Invalid ya expired OTP. Kripya naya OTP request karein.",
+      });
+    }
+
+    if (isAdminUser(user)) {
+      return res.status(403).json({
+        ok: false,
+        message: "Admin account ke liye Forgot Password allowed nahi hai.",
+      });
+    }
+
+    if (!user.resetOtpHash || !user.resetOtpExpires) {
       return res.status(400).json({
         ok: false,
         message: "Invalid ya expired OTP. Kripya naya OTP request karein.",
@@ -352,7 +376,21 @@ export const resetPassword = async (req, res) => {
     }
 
     const user = await User.findOne({ email: cleanEmail });
-    if (!user || !user.resetOtpHash || !user.resetOtpExpires) {
+    if (!user) {
+      return res.status(400).json({
+        ok: false,
+        message: "Invalid ya expired OTP. Kripya naya OTP request karein.",
+      });
+    }
+
+    if (isAdminUser(user)) {
+      return res.status(403).json({
+        ok: false,
+        message: "Admin account ke liye Forgot Password allowed nahi hai.",
+      });
+    }
+
+    if (!user.resetOtpHash || !user.resetOtpExpires) {
       return res.status(400).json({
         ok: false,
         message: "Invalid ya expired OTP. Kripya naya OTP request karein.",
