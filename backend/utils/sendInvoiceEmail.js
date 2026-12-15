@@ -64,14 +64,44 @@ const formatInvoiceDate = (d) => {
 
 // Indian number system -> words
 const ONES = [
-  "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
-  "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
-  "Seventeen", "Eighteen", "Nineteen",
+  "",
+  "One",
+  "Two",
+  "Three",
+  "Four",
+  "Five",
+  "Six",
+  "Seven",
+  "Eight",
+  "Nine",
+  "Ten",
+  "Eleven",
+  "Twelve",
+  "Thirteen",
+  "Fourteen",
+  "Fifteen",
+  "Sixteen",
+  "Seventeen",
+  "Eighteen",
+  "Nineteen",
 ];
-const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+const TENS = [
+  "",
+  "",
+  "Twenty",
+  "Thirty",
+  "Forty",
+  "Fifty",
+  "Sixty",
+  "Seventy",
+  "Eighty",
+  "Ninety",
+];
 
 const twoDigitWords = (n) =>
-  n < 20 ? ONES[n] : `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ""}`;
+  n < 20
+    ? ONES[n]
+    : `${TENS[Math.floor(n / 10)]}${n % 10 ? ` ${ONES[n % 10]}` : ""}`;
 
 const intToWords = (n) => {
   if (n === 0) return "Zero";
@@ -109,7 +139,9 @@ const buildItemRows = (items = []) =>
     const price = Number(item.price || 0);
     const lineTotal =
       item.lineTotal !== undefined ? Number(item.lineTotal) : price * qty;
-    const spec = [item.brand, item.variant, item.color].filter(Boolean).join(" - ");
+    const spec = [item.brand, item.variant, item.color]
+      .filter(Boolean)
+      .join(" - ");
     const units = Array.isArray(item.units) ? item.units : [];
 
     const batchLines = units
@@ -147,7 +179,6 @@ const toPdfSafeText = (val = "") =>
     .replace(/\)/g, "\\)")
     .trim();
 
-// Approx Helvetica width
 const textWidth = (s = "", size = 8.5, bold = false) =>
   String(s).length * size * (bold ? 0.55 : 0.5);
 
@@ -156,6 +187,7 @@ const wrapByWidth = (text = "", maxWidth = 200, size = 8.5, bold = false) => {
   const lines = [];
   let cur = "";
   for (const w of words) {
+    if (!w) continue;
     const next = cur ? `${cur} ${w}` : w;
     if (textWidth(next, size, bold) <= maxWidth) {
       cur = next;
@@ -173,7 +205,6 @@ const buildInvoicePdfBase64 = (order, meta) => {
   const PAGE_H = 842;
   const ops = [];
 
-  // y values are "top-down" (like a normal page), converted here
   const T = (x, y, s, o = {}) => {
     const { size = 8.5, bold = false, align = "left", color = "0 0 0" } = o;
     const safe = toPdfSafeText(s);
@@ -197,21 +228,23 @@ const buildInvoicePdfBase64 = (order, meta) => {
   const X1 = 565;
   const MID = 300;
 
-  // ---- Title
-  T(PAGE_W / 2, 40, "Tax Invoice", { size: 13, bold: true, align: "center" });
-  T(PAGE_W / 2, 52, "Customer Copy", { size: 8, align: "center" });
+  T(PAGE_W / 2, 36, "Tax Invoice", { size: 13, bold: true, align: "center" });
+  T(PAGE_W / 2, 48, "Customer Copy", { size: 8, align: "center" });
 
-  // ---- Header block
-  const TOP = 60;
-  const SELLER_B = 140;
-  const CONSIGNEE_B = 206;
-  const BUYER_B = 272;
+  const TOP = 56;
+  const SELLER_B = 136;
+  const CONSIGNEE_B = 202;
+  const BUYER_B = 268;
 
-  // Seller
   F(X0 + 5, TOP + 6, 40, 40);
-  T(X0 + 25, TOP + 31, "ZD", { size: 16, bold: true, align: "center", color: "1 1 1" });
-  T(X0 + 25, TOP + 60, "Mobile &", { size: 6, align: "center" });
-  T(X0 + 25, TOP + 67, "Accessories", { size: 6, align: "center" });
+  T(X0 + 25, TOP + 31, "ZD", {
+    size: 16,
+    bold: true,
+    align: "center",
+    color: "1 1 1",
+  });
+  T(X0 + 25, TOP + 58, "Mobile &", { size: 6, align: "center" });
+  T(X0 + 25, TOP + 65, "Accessories", { size: 6, align: "center" });
 
   let sy = TOP + 14;
   T(X0 + 55, sy, SELLER.name, { size: 10, bold: true });
@@ -222,12 +255,16 @@ const buildInvoicePdfBase64 = (order, meta) => {
   });
   T(X0 + 55, sy, `GSTIN/UIN: ${SELLER.gstin}`, { size: 8 });
   sy += 10;
-  T(X0 + 55, sy, `State Name : ${SELLER.state}, Code : ${SELLER.stateCode}`, { size: 8 });
+  T(X0 + 55, sy, `State Name : ${SELLER.state}, Code : ${SELLER.stateCode}`, {
+    size: 8,
+  });
 
-  // Consignee + Buyer
   const partyBlock = (yTop, label) => {
     T(X0 + 4, yTop + 11, label, { size: 7.5 });
-    T(X0 + 4, yTop + 22, String(order.customerName || "-").toUpperCase(), { size: 8.5, bold: true });
+    T(X0 + 4, yTop + 22, String(order.customerName || "-").toUpperCase(), {
+      size: 8.5,
+      bold: true,
+    });
     T(X0 + 4, yTop + 32, String(order.customerPhone || ""), { size: 8 });
     let ay = yTop + 42;
     if (order.address) {
@@ -238,20 +275,42 @@ const buildInvoicePdfBase64 = (order, meta) => {
           ay += 9;
         });
     }
-    T(X0 + 4, Math.max(ay, yTop + 52), `State Name    : Gujarat, Code : 24`, { size: 8 });
+    T(
+      X0 + 4,
+      Math.max(ay, yTop + 50),
+      `State Name    : ${SELLER.state}, Code : ${SELLER.stateCode}`,
+      { size: 8 }
+    );
   };
   partyBlock(SELLER_B, "Consignee (Ship to)");
   partyBlock(CONSIGNEE_B, "Buyer (Bill to)");
 
-  // Right grid (invoice meta)
   const rowH = (BUYER_B - TOP) / 6;
   const rightCells = [
-    [["Invoice No.", meta.orderNum], ["Dated", meta.invoiceDate]],
-    [["Delivery Note", ""], ["Mode/Terms of Payment", order.paymentMethod || ""]],
-    [["Buyer's Order No.", ""], ["Dated", ""]],
-    [["Dispatch Doc No.", ""], ["Delivery Note Date", ""]],
-    [["Dispatched through", ""], ["Destination", ""]],
-    [["Terms of Delivery", ""], ["", ""]],
+    [
+      ["Invoice No.", meta.orderNum],
+      ["Dated", meta.invoiceDate],
+    ],
+    [
+      ["Delivery Note", ""],
+      ["Mode/Terms of Payment", order.paymentMethod || ""],
+    ],
+    [
+      ["Buyer's Order No.", ""],
+      ["Dated", ""],
+    ],
+    [
+      ["Dispatch Doc No.", ""],
+      ["Delivery Note Date", ""],
+    ],
+    [
+      ["Dispatched through", ""],
+      ["Destination", ""],
+    ],
+    [
+      ["Terms of Delivery", ""],
+      ["", ""],
+    ],
   ];
   const MID2 = 430;
   rightCells.forEach((row, i) => {
@@ -264,14 +323,22 @@ const buildInvoicePdfBase64 = (order, meta) => {
   });
   L(MID2, TOP, MID2, TOP + rowH * 5);
 
-  // header separators
   L(X0, SELLER_B, MID, SELLER_B);
   L(X0, CONSIGNEE_B, MID, CONSIGNEE_B);
   L(X0, BUYER_B, X1, BUYER_B);
   L(MID, TOP, MID, BUYER_B);
 
-  // ---- Items table
-  const C = { sl: X0, desc: 55, hsn: 285, qty: 345, rate: 405, per: 462, disc: 490, amt: 525, end: X1 };
+  const C = {
+    sl: X0,
+    desc: 55,
+    hsn: 285,
+    qty: 345,
+    rate: 405,
+    per: 462,
+    disc: 490,
+    amt: 525,
+    end: X1,
+  };
   const HEAD_H = 18;
   const HEAD_Y = BUYER_B;
   T(C.sl + 3, HEAD_Y + 12, "SI No.", { size: 7.5 });
@@ -294,17 +361,30 @@ const buildInvoicePdfBase64 = (order, meta) => {
     T(C.sl + 8, startY + 8, String(no), { size: 8.5 });
     let ly = startY + 8;
     lines.forEach((ln) => {
-      T(C.desc + 3, ly, ln.text, { size: ln.size || 8.5, bold: !!ln.bold });
+      T(C.desc + 3, ly, ln.text, {
+        size: ln.size || 8.5,
+        bold: !!ln.bold,
+      });
       ly += ln.gap || 10;
     });
     if (hsn) T(C.hsn + 3, startY + 8, hsn, { size: 8 });
     if (qtyTxt) {
-      T(C.rate - 4, startY + 8, qtyTxt, { size: 8.5, bold: true, align: "right" });
+      T(C.rate - 4, startY + 8, qtyTxt, {
+        size: 8.5,
+        bold: true,
+        align: "right",
+      });
       T(C.rate - 4, startY + 18, qtyTxt, { size: 8, align: "right" });
     }
-    if (rateTxt) T(C.per - 4, startY + 8, rateTxt, { size: 8.5, align: "right" });
+    if (rateTxt)
+      T(C.per - 4, startY + 8, rateTxt, { size: 8.5, align: "right" });
     if (rateTxt) T(C.per + 3, startY + 8, "PC", { size: 8.5 });
-    if (amtTxt) T(C.end - 4, startY + 8, amtTxt, { size: 8.5, bold: true, align: "right" });
+    if (amtTxt)
+      T(C.end - 4, startY + 8, amtTxt, {
+        size: 8.5,
+        bold: true,
+        align: "right",
+      });
     ry = Math.max(ly, startY + 24) + 4;
   };
 
@@ -323,11 +403,25 @@ const buildInvoicePdfBase64 = (order, meta) => {
         lines.push({ text: t, size: 7.5 })
       )
     );
-    drawRow(idx + 1, lines, `${r.qty} PC`, fmtAmount(r.price), fmtAmount(r.lineTotal), SELLER.hsn);
+    drawRow(
+      idx + 1,
+      lines,
+      `${r.qty} PC`,
+      fmtAmount(r.price),
+      fmtAmount(r.lineTotal),
+      SELLER.hsn
+    );
   });
 
   if (meta.deliveryFee > 0) {
-    drawRow("", [{ text: "Delivery Fee", bold: true }], "", "", fmtAmount(meta.deliveryFee), "");
+    drawRow(
+      "",
+      [{ text: "Delivery Fee", bold: true }],
+      "",
+      "",
+      fmtAmount(meta.deliveryFee),
+      ""
+    );
   }
   if (meta.couponDiscount > 0) {
     drawRow(
@@ -340,23 +434,28 @@ const buildInvoicePdfBase64 = (order, meta) => {
     );
   }
 
-  const bodyEnd = Math.max(ry, bodyStart + 110);
+  const bodyEnd = Math.max(ry, bodyStart + 90);
   const totalQty = rows.reduce((s, r) => s + r.qty, 0);
 
-  // total row
   L(X0, bodyEnd, X1, bodyEnd);
   T(C.hsn + 50, bodyEnd + 13, "Total", { size: 8.5, align: "right" });
-  T(C.rate - 4, bodyEnd + 13, `${totalQty} PC`, { size: 8.5, bold: true, align: "right" });
-  T(C.end - 4, bodyEnd + 14, formatPdfMoney(meta.grandTotal), { size: 10, bold: true, align: "right" });
+  T(C.rate - 4, bodyEnd + 13, `${totalQty} PC`, {
+    size: 8.5,
+    bold: true,
+    align: "right",
+  });
+  T(C.end - 4, bodyEnd + 14, formatPdfMoney(meta.grandTotal), {
+    size: 10,
+    bold: true,
+    align: "right",
+  });
   const totalEnd = bodyEnd + 20;
   L(X0, totalEnd, X1, totalEnd);
 
-  // vertical column lines for table
   [C.desc, C.hsn, C.qty, C.rate, C.per, C.disc, C.amt].forEach((cx) =>
     L(cx, HEAD_Y, cx, totalEnd)
   );
 
-  // ---- Amount in words
   let wy = totalEnd + 11;
   T(X0 + 4, wy, "Amount Chargeable (in words)", { size: 7.5 });
   T(X1 - 4, wy, "E. & O.E", { size: 7.5, align: "right" });
@@ -365,7 +464,6 @@ const buildInvoicePdfBase64 = (order, meta) => {
   wy += 8;
   L(X0, wy, X1, wy);
 
-  // ---- HSN summary
   const TV = 480;
   T(TV + 40, wy + 11, "Taxable", { size: 7.5, align: "center" });
   T(TV + 40, wy + 20, "Value", { size: 7.5, align: "center" });
@@ -373,48 +471,55 @@ const buildInvoicePdfBase64 = (order, meta) => {
   const hsnRowY = wy + 26;
   L(X0, hsnRowY, X1, hsnRowY);
   T(X0 + 4, hsnRowY + 11, SELLER.hsn, { size: 8.5 });
-  T(X1 - 4, hsnRowY + 11, fmtAmount(meta.grandTotal), { size: 8.5, align: "right" });
+  T(X1 - 4, hsnRowY + 11, fmtAmount(meta.grandTotal), {
+    size: 8.5,
+    align: "right",
+  });
   const hsnTotY = hsnRowY + 16;
   L(X0, hsnTotY, X1, hsnTotY);
   T(TV - 6, hsnTotY + 11, "Total", { size: 8.5, align: "right" });
-  T(X1 - 4, hsnTotY + 11, fmtAmount(meta.grandTotal), { size: 8.5, bold: true, align: "right" });
+  T(X1 - 4, hsnTotY + 11, fmtAmount(meta.grandTotal), {
+    size: 8.5,
+    bold: true,
+    align: "right",
+  });
   const hsnEnd = hsnTotY + 16;
   L(TV, wy, TV, hsnEnd);
   L(X0, hsnEnd, X1, hsnEnd);
 
-  // ---- Tax amount in words
   T(X0 + 4, hsnEnd + 11, "Tax Amount (in words) :", { size: 8 });
   T(X0 + 108, hsnEnd + 11, "NIL", { size: 8.5, bold: true });
-  let ty = hsnEnd + 26;
+  let ty = hsnEnd + 24;
   T(X0 + 4, ty, "Declaration", { size: 8 });
   ty += 10;
   T(X0 + 4, ty, "Terms & Conditions", { size: 8 });
   ty += 10;
 
-  const TERMS_W = 360;
+  const TERMS_W = 365;
   TERMS.forEach((t) => {
-    wrapByWidth(t, TERMS_W, 7.2).forEach((ln, i) => {
-      T(X0 + 4, ty, `${i === 0 ? "- " : "  "}${ln}`, { size: 7.2 });
-      ty += 8.6;
+    wrapByWidth(t, TERMS_W, 7.0).forEach((ln, i) => {
+      T(X0 + 4, ty, `${i === 0 ? "- " : "  "}${ln}`, { size: 7.0 });
+      ty += 8.2;
     });
   });
-  ty += 6;
+  ty += 4;
 
-  // signature
-  T(X1 - 4, ty - 30, "for ZD MOBILE", { size: 8.5, bold: true, align: "right" });
+  T(X1 - 4, ty - 28, "for ZD MOBILE", {
+    size: 8.5,
+    bold: true,
+    align: "right",
+  });
   T(X1 - 4, ty, "Authorised Signatory", { size: 8, align: "right" });
-  const boxEnd = ty + 8;
-  L(MID + 60, ty - 36, X1, ty - 36);
+  const boxEnd = ty + 6;
+  L(MID + 60, ty - 34, X1, ty - 34);
 
-  // outer border
   R(X0, TOP, X1 - X0, boxEnd - TOP);
 
-  T(PAGE_W / 2, boxEnd + 14, "This is a Computer Generated Invoice", {
+  T(PAGE_W / 2, boxEnd + 13, "This is a Computer Generated Invoice", {
     size: 8.5,
     align: "center",
   });
 
-  // ---- assemble PDF
   const streamBody = `${ops.join("\n")}\n`;
   const streamLen = Buffer.byteLength(streamBody, "latin1");
 
@@ -481,9 +586,14 @@ const buildInvoiceHtml = (order, meta) => {
       </tr>`;
 
   const extras =
-    (meta.deliveryFee > 0 ? extraRow("Delivery Fee", fmtAmount(meta.deliveryFee)) : "") +
+    (meta.deliveryFee > 0
+      ? extraRow("Delivery Fee", fmtAmount(meta.deliveryFee))
+      : "") +
     (meta.couponDiscount > 0
-      ? extraRow(`Less: Coupon (${escapeHtml(order.couponCode || "Coupon")})`, `-${fmtAmount(meta.couponDiscount)}`)
+      ? extraRow(
+          `Less: Coupon (${escapeHtml(order.couponCode || "Coupon")})`,
+          `-${fmtAmount(meta.couponDiscount)}`
+        )
       : "");
 
   const totalQty = rows.reduce((s, r) => s + r.qty, 0);
@@ -493,10 +603,10 @@ const buildInvoiceHtml = (order, meta) => {
     <div style="font-weight:700;">${escapeHtml(String(order.customerName || "-").toUpperCase())}</div>
     <div>${escapeHtml(order.customerPhone || "")}</div>
     ${order.address ? `<div style="font-size:11px;">${escapeHtml(order.address)}</div>` : ""}
-    <div>State Name : Gujarat, Code : 24</div>`;
+    <div>State Name : ${SELLER.state}, Code : ${SELLER.stateCode}</div>`;
 
   const metaCell = (label, val) => `
-    <td style="${b}padding:5px 8px;vertical-align:top;font-size:11px;height:34px;">
+    <td style="${b}padding:5px 8px;vertical-align:top;font-size:11px;min-height:34px;">
       ${label}<div style="font-size:13px;font-weight:700;">${escapeHtml(val || "")}</div>
     </td>`;
 
