@@ -320,9 +320,9 @@ const buildInvoicePdfBase64 = (order, meta) => {
 
   if (logoBuf) {
     const imgX = X0 + 5;
-    const imgY = TOP + 6;
-    const imgW = 44;
-    const imgH = 44;
+    const imgY = TOP + 7;
+    const imgW = 34;
+    const imgH = 34;
     const pdfImgBottomY = PAGE_H - (imgY + imgH);
     ops.push(
       `q ${imgW} 0 0 ${imgH} ${imgX} ${pdfImgBottomY.toFixed(2)} cm /Im1 Do Q`
@@ -339,16 +339,17 @@ const buildInvoicePdfBase64 = (order, meta) => {
     T(X0 + 25, TOP + 65, "Accessories", { size: 6, align: "center" });
   }
 
+  const textStartX = X0 + 46;
   let sy = TOP + 14;
-  T(X0 + 56, sy, SELLER.name, { size: 10, bold: true });
+  T(textStartX, sy, SELLER.name, { size: 10, bold: true });
   sy += 11;
   SELLER.addressLines.forEach((ln) => {
-    T(X0 + 56, sy, ln, { size: 8 });
+    T(textStartX, sy, ln, { size: 8 });
     sy += 10;
   });
-  T(X0 + 56, sy, `GSTIN/UIN: ${SELLER.gstin}`, { size: 8 });
+  T(textStartX, sy, `GSTIN/UIN: ${SELLER.gstin}`, { size: 8 });
   sy += 10;
-  T(X0 + 56, sy, `State Name : ${SELLER.state}, Code : ${SELLER.stateCode}`, {
+  T(textStartX, sy, `State Name : ${SELLER.state}, Code : ${SELLER.stateCode}`, {
     size: 8,
   });
 
