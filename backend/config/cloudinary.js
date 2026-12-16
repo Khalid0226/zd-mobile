@@ -18,8 +18,8 @@ if (hasCloudinaryConfig) {
 export const isCloudinaryConfigured = () => hasCloudinaryConfig;
 
 /**
- * If value is a base64 image and Cloudinary is configured, uploads it and returns secure_url.
- * If already an http(s) URL or Cloudinary is not configured, returns original value as-is.
+ * - If value is a base64 image and Cloudinary is configured, uploads it and returns secure_url.
+ * - If already an http(s) URL or Cloudinary is not configured, returns original value as-is.
  */
 export const resolveMediaUrl = async (rawValue = "", folder = "zd-mobile/products") => {
   const val = String(rawValue || "").trim();
@@ -29,7 +29,9 @@ export const resolveMediaUrl = async (rawValue = "", folder = "zd-mobile/product
     return val;
   }
 
-  const isBase64Image = /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(val);
+  const isBase64Image = /^data:image\/(png|jpe?g|webp|gif|avif|heic|heif);base64,/i.test(
+    val
+  );
   if (!isBase64Image || !hasCloudinaryConfig) {
     return val;
   }
