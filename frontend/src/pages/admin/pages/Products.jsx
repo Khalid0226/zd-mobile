@@ -457,6 +457,7 @@ const Products = () => {
   const [modalSelectedColor, setModalSelectedColor] = useState("");
   const [modalSelectedVariantIdx, setModalSelectedVariantIdx] = useState(0);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [manualImageSelected, setManualImageSelected] = useState(false);
   const [toast, setToast] = useState("");
 
   const touchStartX = useRef(null);
@@ -556,6 +557,7 @@ const Products = () => {
     setModalSelectedColor(colors[0] || "");
     setModalSelectedVariantIdx(0);
     setActiveImageIdx(0);
+    setManualImageSelected(false);
     setSelectedProduct({ ...item, _resolvedId: itemId });
   };
 
@@ -563,6 +565,17 @@ const Products = () => {
     setModalSelectedColor(colorName);
     setModalSelectedVariantIdx(0);
     setActiveImageIdx(0);
+    setManualImageSelected(false);
+  };
+
+  const handleSelectModalVariant = (idx) => {
+    setModalSelectedVariantIdx(idx);
+    setManualImageSelected(false);
+  };
+
+  const handleSelectThumbnail = (idx) => {
+    setActiveImageIdx(idx);
+    setManualImageSelected(true);
   };
 
   const handleDelete = async (itemId) => {
@@ -735,19 +748,30 @@ const Products = () => {
     [selectedProduct]
   );
 
-  const gallery = useMemo(
-    () =>
-      selectedProduct
-        ? getGalleryImages(selectedProduct, modalSelectedColor)
-        : [],
-    [selectedProduct, modalSelectedColor]
-  );
+  const gallery = useMemo(() => {
+    if (!selectedProduct) return [];
+    const baseList = getGalleryImages(selectedProduct, modalSelectedColor);
+    const variantImg = String(activeVariant?.image || "").trim();
+    if (variantImg && !baseList.includes(variantImg)) {
+      return [variantImg, ...baseList];
+    }
+    return baseList;
+  }, [selectedProduct, modalSelectedColor, activeVariant]);
 
-  const mainImage =
-    (activeVariant?.image && activeVariant.image.trim()) ||
-    gallery[activeImageIdx] ||
-    gallery[0] ||
-    "";
+  useEffect(() => {
+    if (gallery.length === 0) {
+      setActiveImageIdx(0);
+      return;
+    }
+    if (activeImageIdx >= gallery.length) {
+      setActiveImageIdx(0);
+    }
+  }, [gallery, activeImageIdx]);
+
+  const variantImgUrl = String(activeVariant?.image || "").trim();
+  const mainImage = manualImageSelected
+    ? gallery[activeImageIdx] || gallery[0] || variantImgUrl || ""
+    : gallery[activeImageIdx] || variantImgUrl || gallery[0] || "";
 
   const descriptionText = useMemo(
     () => (selectedProduct ? getProductDescription(selectedProduct) : ""),
@@ -787,11 +811,13 @@ const Products = () => {
 
   const handlePrevImage = () => {
     if (gallery.length <= 1) return;
+    setManualImageSelected(true);
     setActiveImageIdx((prev) => (prev === 0 ? gallery.length - 1 : prev - 1));
   };
 
   const handleNextImage = () => {
     if (gallery.length <= 1) return;
+    setManualImageSelected(true);
     setActiveImageIdx((prev) => (prev === gallery.length - 1 ? 0 : prev + 1));
   };
 
@@ -1130,6 +1156,7 @@ const Products = () => {
                   >
                     {mainImage ? (
                       <img
+                        key={mainImage}
                         src={mainImage}
                         alt={
                           selectedProduct.title ||
@@ -1163,7 +1190,7 @@ const Products = () => {
                           <button
                             key={`${imgUrl}_${i}`}
                             type="button"
-                            onClick={() => setActiveImageIdx(i)}
+                            onClick={() => handleSelectThumbnail(i)}
                             className={`w-14 h-14 rounded-lg border-2 overflow-hidden shrink-0 cursor-pointer transition ${
                               activeImageIdx === i
                                 ? "border-orange-500 ring-2 ring-orange-200"
@@ -1318,9 +1345,7 @@ const Products = () => {
                                 <button
                                   key={`${v.label}_${idx}`}
                                   type="button"
-                                  onClick={() =>
-                                    setModalSelectedVariantIdx(idx)
-                                  }
+                                  onClick={() => handleSelectModalVariant(idx)}
                                   className={`snap-start shrink-0 w-[144px] min-h-[124px] p-3 rounded-xl border-2 text-left flex flex-col justify-between gap-1.5 transition cursor-pointer ${
                                     isSelected
                                       ? "border-sky-700 bg-sky-50/40 text-gray-900"
