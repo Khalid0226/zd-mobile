@@ -2,7 +2,10 @@ import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import { sendOtpEmail } from "../utils/sendOtpEmail.js";
-import { signAuthToken } from "../middleware/authMiddleware.js";
+import {
+  signAuthToken,
+  resolveAuthenticatedUserId,
+} from "../middleware/authMiddleware.js";
 
 const DEFAULT_ADDRESS = "Gomtipur, Ahmedabad, Gujarat";
 const DEFAULT_PINCODE = "380021";
@@ -450,19 +453,22 @@ export const resetPassword = async (req, res) => {
 // GET /api/auth/me
 export const getMe = async (req, res) => {
   try {
-    if (!req.session?.userId) {
+    const resolvedUserId = resolveAuthenticatedUserId(req);
+    if (!resolvedUserId) {
       return res.status(200).json({
         ok: true,
         user: null,
       });
     }
 
-    const user = await User.findById(req.session.userId).select("-password");
+    const user = await User.findById(resolvedUserId).select("-password");
     if (!user || user.isActive === false || user.isBlocked === true) {
-      req.session.userId = null;
-      req.session.role = null;
-      req.session.user = null;
-      await saveSession(req);
+      if (req.session) {
+        req.session.userId = null;
+        req.session.role = null;
+        req.session.user = null;
+        await saveSession(req);
+      }
       return res.status(200).json({
         ok: true,
         user: null,
@@ -470,9 +476,12 @@ export const getMe = async (req, res) => {
     }
 
     const safeUser = sanitizeUser(user);
-    req.session.role = safeUser.role;
-    req.session.user = safeUser;
-    await saveSession(req);
+    if (req.session) {
+      req.session.userId = String(user._id);
+      req.session.role = safeUser.role;
+      req.session.user = safeUser;
+      await saveSession(req);
+    }
 
     return res.status(200).json({
       ok: true,
