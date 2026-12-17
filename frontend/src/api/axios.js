@@ -1,26 +1,12 @@
 import axios from "axios";
 
-const TOKEN_STORAGE_KEY = "zd_auth_token";
+let memoryAuthToken = "";
 
 export const setStoredAuthToken = (token) => {
-  try {
-    if (token) {
-      localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    } else {
-      localStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage errors on restricted browsers
-  }
+  memoryAuthToken = typeof token === "string" ? token.trim() : "";
 };
 
-export const getStoredAuthToken = () => {
-  try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY) || "";
-  } catch {
-    return "";
-  }
-};
+export const getStoredAuthToken = () => memoryAuthToken;
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "http://localhost:5000/api",

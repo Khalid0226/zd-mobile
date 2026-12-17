@@ -434,27 +434,6 @@ const isUserLoggedIn = (u) => {
   return Boolean(u._id || u.id || u.email || u.phone || u.name);
 };
 
-const readStoredUser = () => {
-  try {
-    const keys = ["user", "zd_user", "authUser", "currentUser"];
-    for (const key of keys) {
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
-      const parsed = JSON.parse(raw);
-      if (parsed?.token) {
-        setStoredAuthToken(parsed.token);
-      }
-      const candidate = parsed?.user || parsed;
-      if (isUserLoggedIn(candidate)) {
-        return candidate;
-      }
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return null;
-};
-
 const resolveSessionUser = async () => {
   const endpoints = ["/auth/me", "/me", "/users/me"];
   for (const url of endpoints) {
@@ -502,7 +481,7 @@ const Cart = ({
   const [couponMessage, setCouponMessage] = useState("");
   const [savedItems, setSavedItems] = useState([]);
   const [catalogProducts, setCatalogProducts] = useState([]);
-  const [sessionUser, setSessionUser] = useState(() => readStoredUser());
+  const [sessionUser, setSessionUser] = useState(null);
   const [addedId, setAddedId] = useState(null);
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [submittingOrder, setSubmittingOrder] = useState(false);
@@ -535,10 +514,6 @@ const Cart = ({
     let active = true;
     const syncSession = async () => {
       if (isUserLoggedIn(user)) return;
-      const stored = readStoredUser();
-      if (active && stored) {
-        setSessionUser(stored);
-      }
       const fetched = await resolveSessionUser();
       if (active && fetched) {
         setSessionUser(fetched);

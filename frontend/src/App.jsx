@@ -6,7 +6,7 @@ import {
   useLocation,
   Navigate,
 } from "react-router-dom";
-import api from "./api/axios";
+import api, { setStoredAuthToken } from "./api/axios";
 import Navbar from "./components/Navbar";
 import Home from "./pages/Home";
 import Shop from "./pages/Shop";
@@ -159,7 +159,7 @@ const AppContent = () => {
   // Orders hamesha backend API (/orders/my) aur React state se sync honge (localStorage mein nahi)
   const [orders, setOrders] = useState([]);
 
-  // User session cookie se load hoga (localStorage use nahi hoga)
+  // User session cookie ya in-memory bearer token se load hoga
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
 
@@ -185,6 +185,9 @@ const AppContent = () => {
     }
     try {
       const { data } = await api.get("/auth/me");
+      if (data?.token) {
+        setStoredAuthToken(data.token);
+      }
       if (data?.ok && data?.user) {
         setUser(data.user);
       } else {
@@ -313,6 +316,7 @@ const AppContent = () => {
     } catch {
       // ignore logout network errors and clear client state
     } finally {
+      setStoredAuthToken("");
       setUser(null);
       setOrders([]);
       setCart([]);

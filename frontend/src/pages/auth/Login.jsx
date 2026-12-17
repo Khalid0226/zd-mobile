@@ -8,7 +8,7 @@ import {
   ArrowLeft,
   CheckCircle2,
 } from "lucide-react";
-import api from "../../api/axios";
+import api, { setStoredAuthToken } from "../../api/axios";
 
 const getRedirectPath = (userData) => {
   const role = String(userData?.role || "").trim().toLowerCase();
@@ -79,6 +79,10 @@ const Login = ({ user, onAuthSuccess }) => {
         identifier: identifier.trim(),
         password,
       });
+
+      if (data?.token) {
+        setStoredAuthToken(data.token);
+      }
 
       const loggedInUser = data?.user || null;
       if (onAuthSuccess) onAuthSuccess(loggedInUser);
