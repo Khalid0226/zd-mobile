@@ -1,7 +1,10 @@
 import mongoose from "mongoose";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
-import { sendInvoiceEmail } from "../utils/sendInvoiceEmail.js";
+import {
+  sendInvoiceEmail,
+  sendOrderPlacedEmail,
+} from "../utils/sendInvoiceEmail.js";
 
 const toNonNegNumber = (val, fallback = 0) => {
   const num = Number(val);
@@ -862,6 +865,14 @@ export const createOrder = async (req, res) => {
       invoiceSentAt: null,
     });
 
+    if (cleanEmail) {
+      try {
+        await sendOrderPlacedEmail(created);
+      } catch (mailErr) {
+        console.error("Order placed email failed:", mailErr);
+      }
+    }
+
     return res.status(201).json({
       ok: true,
       message: "Order placed successfully",
@@ -1135,7 +1146,7 @@ export const updateOrderStatus = async (req, res) => {
     let updatedOrder = await order.save();
 
     let invoiceEmailResult = null;
-    if (status === "Delivered" && !updatedOrder.invoiceSentAt) {
+    if (status === "Delivered") {
       try {
         invoiceEmailResult = await sendInvoiceEmail(updatedOrder);
         if (invoiceEmailResult?.sent) {

@@ -339,7 +339,7 @@ const buildInvoicePdfBase64 = (order, meta) => {
     T(X0 + 25, TOP + 65, "Accessories", { size: 6, align: "center" });
   }
 
-const textStartX = X0 + 60;
+  const textStartX = X0 + 60;
   let sy = TOP + 14;
   T(textStartX, sy, SELLER.name, { size: 10, bold: true });
   sy += 11;
@@ -853,7 +853,7 @@ const buildInvoiceHtml = (order, meta) => {
 };
 
 // ---------------------------------------------------------------
-// Sender + main function
+// Sender + main functions
 // ---------------------------------------------------------------
 
 const parseSender = (rawFrom = "") => {
@@ -871,6 +871,7 @@ const parseSender = (rawFrom = "") => {
   };
 };
 
+// 1) Order Delivered Invoice Mail (existing logic unchanged)
 export const sendInvoiceEmail = async (orderDoc) => {
   const order = orderDoc?.toObject ? orderDoc.toObject() : orderDoc || {};
   const toEmail = String(order.customerEmail || "").trim().toLowerCase();
@@ -927,6 +928,106 @@ export const sendInvoiceEmail = async (orderDoc) => {
       subject: `Tax Invoice for Order #${orderNum} — ZD Mobile & Accessories`,
       htmlContent,
       attachment: [{ name: safeFileName, content: pdfBase64 }],
+    }),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Brevo API error (${res.status}): ${errText}`);
+  }
+
+  return { sent: true };
+};
+
+// 2) Order Placed Confirmation Mail (separate function)
+export const sendOrderPlacedEmail = async (orderDoc) => {
+  const order = orderDoc?.toObject ? orderDoc.toObject() : orderDoc || {};
+  const toEmail = String(order.customerEmail || "").trim().toLowerCase();
+
+  if (!toEmail) {
+    return { sent: false, skipped: true, reason: "Customer email missing" };
+  }
+
+  const apiKey = String(process.env.BREVO_API_KEY || "").trim();
+  if (!apiKey) {
+    throw new Error("BREVO_API_KEY missing hai");
+  }
+
+  const sender = parseSender(process.env.MAIL_FROM);
+  const items = Array.isArray(order.items) ? order.items : [];
+  const orderNum = String(order.orderNumber || order._id || "").trim();
+  const grandTotal = Number(order.totalAmount || 0);
+
+  const itemsListHtml = items
+    .map((it) => {
+      const qty = Math.max(1, Number(it?.qty || 1));
+      const price = Number(it?.price || 0);
+      const lineTotal =
+        it?.lineTotal !== undefined ? Number(it.lineTotal) : price * qty;
+      const spec = [it?.brand, it?.variant, it?.color]
+        .filter(Boolean)
+        .join(" - ");
+
+      return `
+        <tr>
+          <td style="border:1px solid #d1d5db;padding:8px;">
+            <div style="font-weight:700;">${escapeHtml(it?.title || "Item")}</div>
+            ${spec ? `<div style="font-size:12px;color:#4b5563;">${escapeHtml(spec)}</div>` : ""}
+          </td>
+          <td style="border:1px solid #d1d5db;padding:8px;text-align:center;">${qty} PC</td>
+          <td style="border:1px solid #d1d5db;padding:8px;text-align:right;font-weight:700;">${formatINR(lineTotal)}</td>
+        </tr>`;
+    })
+    .join("");
+
+  const htmlContent = `
+    <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#111827;font-size:13px;">
+      <h2 style="margin:0 0 8px;color:#111827;">Order Placed Successfully</h2>
+      <p style="margin:0 0 14px;">Namaste <strong>${escapeHtml(order.customerName || "Customer")}</strong>, aapka order <strong>#${escapeHtml(orderNum)}</strong> successfully place ho gaya hai.</p>
+
+      <div style="background:#f9fafb;border:1px solid #e5e7eb;padding:10px 12px;margin-bottom:14px;">
+        <div><strong>Order ID:</strong> ${escapeHtml(orderNum)}</div>
+        <div><strong>Payment Mode:</strong> ${escapeHtml(order.paymentMethod || "-")}</div>
+        <div><strong>Address / Store:</strong> ${escapeHtml(order.address || "-")}</div>
+      </div>
+
+      <table style="width:100%;border-collapse:collapse;margin-bottom:14px;">
+        <thead>
+          <tr style="background:#f3f4f6;">
+            <th style="border:1px solid #d1d5db;padding:8px;text-align:left;">Item</th>
+            <th style="border:1px solid #d1d5db;padding:8px;text-align:center;">Qty</th>
+            <th style="border:1px solid #d1d5db;padding:8px;text-align:right;">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${itemsListHtml}
+          <tr>
+            <td colspan="2" style="border:1px solid #d1d5db;padding:8px;text-align:right;font-weight:700;">Total Amount</td>
+            <td style="border:1px solid #d1d5db;padding:8px;text-align:right;font-weight:700;">${formatINR(grandTotal)}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p style="margin:0;color:#4b5563;font-size:12px;">Order deliver hone par aapko Tax Invoice email bhi bhej diya jayega. Dhanyavaad — <strong>${escapeHtml(SELLER.name)}</strong>.</p>
+    </div>`;
+
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/json",
+      "api-key": apiKey,
+    },
+    body: JSON.stringify({
+      sender,
+      to: [
+        {
+          email: toEmail,
+          name: String(order.customerName || "Customer").trim(),
+        },
+      ],
+      subject: `Order Placed Successfully — Order #${orderNum} | ${SELLER.name}`,
+      htmlContent,
     }),
   });
 
