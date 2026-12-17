@@ -93,25 +93,21 @@ const TRACKING_STEPS = [
   {
     key: "Confirmed",
     title: "Order Confirmed",
-    activeDesc: "Order verified & queued",
     pendingDesc: "Awaiting confirmation",
   },
   {
     key: "Shipped",
     title: "Shipped",
-    activeDesc: "Packed & dispatched",
     pendingDesc: "Not shipped yet",
   },
   {
     key: "Out for Delivery",
     title: "Out for Delivery",
-    activeDesc: "On the way for delivery",
     pendingDesc: "Delivery dispatch pending",
   },
   {
     key: "Delivered",
     title: "Delivered",
-    activeDesc: "Order delivered",
     pendingDesc: "Pending delivery",
   },
 ];
@@ -241,6 +237,18 @@ const formatDisplayDate = (raw) => {
   });
 };
 
+const formatStageDateTime = (raw) => {
+  if (!raw) return "";
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return String(raw);
+  return parsed.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
 const normalizeItemUnits = (rawUnits = []) => {
   if (!Array.isArray(rawUnits)) return [];
   return rawUnits
@@ -305,6 +313,28 @@ const normalizeOrder = (raw, idx = 0) => {
       ? "Shipped"
       : "Confirmed";
 
+  const rawCreatedAt = raw?.createdAt || raw?.date || null;
+  const rawUpdatedAt = raw?.updatedAt || rawCreatedAt || new Date();
+
+  const confirmedTime = formatStageDateTime(
+    raw?.confirmedAt || rawCreatedAt || rawUpdatedAt
+  );
+  const shippedTime = formatStageDateTime(
+    raw?.shippedAt ||
+      (["shipped", "out for delivery", "delivered"].includes(statusLower)
+        ? rawUpdatedAt
+        : "")
+  );
+  const outForDeliveryTime = formatStageDateTime(
+    raw?.outForDeliveryAt ||
+      (["out for delivery", "delivered"].includes(statusLower)
+        ? rawUpdatedAt
+        : "")
+  );
+  const deliveredTime = formatStageDateTime(
+    raw?.deliveredAt || (statusLower === "delivered" ? rawUpdatedAt : "")
+  );
+
   return {
     ...raw,
     id,
@@ -316,7 +346,13 @@ const normalizeOrder = (raw, idx = 0) => {
     trackingNumber: getTrackingNumber(raw),
     courierPartner: getCourierPartner(raw),
     cancelReason: raw?.cancelReason || raw?.cancellationReason || "",
-    createdAt: formatDisplayDate(raw?.createdAt || raw?.date || raw?.updatedAt),
+    createdAt: formatDisplayDate(rawCreatedAt || raw?.updatedAt),
+    stageTimestamps: {
+      Confirmed: confirmedTime,
+      Shipped: shippedTime,
+      "Out for Delivery": outForDeliveryTime,
+      Delivered: deliveredTime,
+    },
   };
 };
 
@@ -927,8 +963,6 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
               const isDelivered = statusLower === "delivered";
               const isOutForDelivery = statusLower === "out for delivery";
               const canCancel = canCustomerCancelOrder(order.status);
-              const mode =
-                order.fulfillmentMode === "delivery" ? "delivery" : "pickup";
               const activeStepIndex = getActiveStepIndex(order.status);
               const hasTracking = Boolean(order.trackingNumber);
               const isCopied = copiedTrackingId === order.id;
@@ -1026,15 +1060,8 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                         {TRACKING_STEPS.map((step, idx) => {
                           const done = idx <= activeStepIndex;
                           const isCurrent = idx === activeStepIndex;
-
-                          let boxDetail = done ? step.activeDesc : step.pendingDesc;
-                          if (step.key === "Out for Delivery" && done) {
-                            boxDetail = order.trackingNumber
-                              ? `AWB: ${order.trackingNumber}`
-                              : mode === "pickup"
-                              ? "Ready for handoff"
-                              : "Out for delivery";
-                          }
+                          const stageTime =
+                            order.stageTimestamps?.[step.key] || "";
 
                           return (
                             <div
@@ -1048,17 +1075,9 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1">
-                                <span
-                                  className={`text-[10px] font-extrabold uppercase ${
-                                    isCurrent
-                                      ? "text-orange-600"
-                                      : done
-                                      ? "text-emerald-700"
-                                      : "text-gray-400"
-                                  }`}
-                                >
-                                  Step {idx + 1}
-                                </span>
+                                <p className="font-extrabold text-xs truncate">
+                                  {step.title}
+                                </p>
                                 {done && (
                                   <CheckCircle2
                                     className={`w-3.5 h-3.5 shrink-0 ${
@@ -1069,15 +1088,18 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                                   />
                                 )}
                               </div>
-                              <p className="font-extrabold text-xs mt-0.5 truncate">
-                                {step.title}
-                              </p>
                               <p
-                                className={`text-[11px] mt-0.5 truncate ${
-                                  done ? "text-gray-600" : "text-gray-400"
+                                className={`text-[11px] mt-0.5 truncate tabular-nums ${
+                                  done
+                                    ? isCurrent
+                                      ? "font-semibold text-orange-700"
+                                      : "text-gray-600"
+                                    : "text-gray-400"
                                 }`}
                               >
-                                {boxDetail}
+                                {done
+                                  ? stageTime || order.createdAt
+                                  : step.pendingDesc}
                               </p>
                             </div>
                           );
@@ -1160,9 +1182,6 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                         );
                         const lineTotal = unitPrice * qty;
                         const itemTargetId = item.productId || item._id;
-                        const itemUnits = Array.isArray(item.units)
-                          ? item.units
-                          : [];
 
                         return (
                           <div
@@ -1214,29 +1233,6 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                                 </span>
                               </div>
                             </div>
-
-                            {isDelivered && itemUnits.length > 0 && (
-                              <div className="rounded-lg bg-white border border-gray-200 px-3 py-2 text-[11px] space-y-1">
-                                <p className="text-[10px] font-extrabold uppercase tracking-wider text-gray-500">
-                                  Device IMEI &amp; Serial Details
-                                </p>
-                                {itemUnits.map((u, uIdx) => (
-                                  <div
-                                    key={u.unitNumber || uIdx + 1}
-                                    className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-gray-700"
-                                  >
-                                    <span className="font-bold text-gray-900">
-                                      Unit #{u.unitNumber || uIdx + 1}:
-                                    </span>
-                                    {u.imei1 && <span>IMEI 1: {u.imei1}</span>}
-                                    {u.imei2 && <span>IMEI 2: {u.imei2}</span>}
-                                    {u.serialNumber && (
-                                      <span>Serial No: {u.serialNumber}</span>
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
                           </div>
                         );
                       })}
@@ -1245,7 +1241,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                     <div className="lg:col-span-4 bg-orange-50/50 border border-orange-200/70 rounded-xl p-4 space-y-3 text-xs text-gray-700">
                       <div className="flex items-center justify-between border-b border-orange-200/60 pb-2">
                         <div className="flex items-center gap-2 font-extrabold text-gray-900">
-                          {mode === "pickup" ? (
+                          {order.fulfillmentMode === "pickup" ? (
                             <>
                               <Store className="w-4 h-4 text-orange-600" />
                               <span>
