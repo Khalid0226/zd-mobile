@@ -49,14 +49,14 @@ const PAYMENT_OPTIONS = [
   {
     id: "UPI (GPay / PhonePe / Paytm)",
     title: "UPI Apps (GPay, PhonePe, Paytm, BHIM)",
-    subtitle: "Instant UPI payment ya QR scan at store/delivery",
+    subtitle: "Instant UPI payment or QR scan at store/delivery",
     icon: Smartphone,
     needsUpiInput: true,
   },
   {
     id: "Cash on Delivery / Pickup",
     title: "Pay on Delivery / Store Pickup",
-    subtitle: "Cash ya UPI scan jab order haath mein mile",
+    subtitle: "Pay with cash or UPI scan upon delivery or pickup",
     icon: Banknote,
     needsUpiInput: false,
   },
@@ -336,7 +336,7 @@ const getAllIndiaDeliveryEstimate = (rawPincode = "", subtotal = 0) => {
       isComplete: false,
       place: "",
       zone: "All India",
-      daysLabel: "6-digit pincode daalo",
+      daysLabel: "Enter a 6-digit pincode",
       fee: baseFee,
       baseFee,
     };
@@ -482,6 +482,7 @@ const Cart = ({
   const [savedItems, setSavedItems] = useState([]);
   const [catalogProducts, setCatalogProducts] = useState([]);
   const [sessionUser, setSessionUser] = useState(null);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [addedId, setAddedId] = useState(null);
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [submittingOrder, setSubmittingOrder] = useState(false);
@@ -513,10 +514,17 @@ const Cart = ({
   useEffect(() => {
     let active = true;
     const syncSession = async () => {
-      if (isUserLoggedIn(user)) return;
+      if (isUserLoggedIn(user)) {
+        if (active) setCheckingSession(false);
+        return;
+      }
+      setCheckingSession(true);
       const fetched = await resolveSessionUser();
-      if (active && fetched) {
-        setSessionUser(fetched);
+      if (active) {
+        if (fetched) {
+          setSessionUser(fetched);
+        }
+        setCheckingSession(false);
       }
     };
     syncSession();
@@ -524,6 +532,12 @@ const Cart = ({
       active = false;
     };
   }, [user]);
+
+  useEffect(() => {
+    if (!checkingSession && !loggedIn && activeStep > 1) {
+      setActiveStep(1);
+    }
+  }, [checkingSession, loggedIn, activeStep]);
 
   useEffect(() => {
     let active = true;
@@ -604,7 +618,9 @@ const Cart = ({
     if (!onUpdateQty) return;
     if (line._maxStock !== null && line._qty >= line._maxStock) {
       setErrorMsg(
-        `"${line.title}" ke liye max ${line._maxStock} piece stock mein available hai.`
+        `Only ${line._maxStock} ${
+          line._maxStock === 1 ? "unit is" : "units are"
+        } available in stock for "${line.title}".`
       );
       return;
     }
@@ -644,18 +660,33 @@ const Cart = ({
     navigate("/login", { state: { from: location.pathname || "/cart" } });
   };
 
+  const ensureLoggedInBeforeProceed = async () => {
+    if (loggedIn && effectiveUser) return true;
+
+    let activeUser = await resolveSessionUser();
+    if (activeUser) {
+      setSessionUser(activeUser);
+      return true;
+    }
+
+    setActiveStep(1);
+    setErrorMsg("Please log in to your account to continue checkout.");
+    setShowLoginModal(true);
+    return false;
+  };
+
   const validateDeliveryStep = () => {
     if (!customerName.trim() || !customerPhone.trim()) {
-      setErrorMsg("Naam aur mobile number zaroori hai.");
+      setErrorMsg("Full name and mobile number are required.");
       return false;
     }
     if (fulfillmentMode === "delivery") {
       if (!deliveryEstimate.isComplete) {
-        setErrorMsg("Valid 6-digit delivery pincode daalo.");
+        setErrorMsg("Please enter a valid 6-digit delivery pincode.");
         return false;
       }
       if (!address.trim()) {
-        setErrorMsg("Delivery ke liye address daalo.");
+        setErrorMsg("Please enter your delivery address.");
         return false;
       }
     }
@@ -663,7 +694,17 @@ const Cart = ({
     return true;
   };
 
-  const goToStep = (targetStep) => {
+  const goToStep = async (targetStep) => {
+    if (targetStep <= 1) {
+      setErrorMsg("");
+      setActiveStep(1);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+
+    const canProceed = await ensureLoggedInBeforeProceed();
+    if (!canProceed) return;
+
     if (targetStep <= activeStep) {
       setErrorMsg("");
       setActiveStep(targetStep);
@@ -678,7 +719,10 @@ const Cart = ({
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleNextFromDeliveryStep = () => {
+  const handleNextFromDeliveryStep = async () => {
+    const canProceed = await ensureLoggedInBeforeProceed();
+    if (!canProceed) return;
+
     if (validateDeliveryStep()) {
       setActiveStep(3);
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -705,7 +749,7 @@ const Cart = ({
     if (!onAddToCart) return;
     const stockCap = resolveItemMaxStock(product, catalogProducts);
     if (stockCap !== null && stockCap <= 0) {
-      setErrorMsg(`"${product.title}" abhi Out of Stock hai.`);
+      setErrorMsg(`"${product.title}" is currently Out of Stock.`);
       return;
     }
     onAddToCart(
@@ -742,11 +786,14 @@ const Cart = ({
     e.preventDefault();
     setErrorMsg("");
 
+    const canProceed = await ensureLoggedInBeforeProceed();
+    if (!canProceed) return;
+
     if (activeStep !== 3) {
       if (activeStep === 1) {
-        goToStep(2);
+        await goToStep(2);
       } else if (activeStep === 2) {
-        handleNextFromDeliveryStep();
+        await handleNextFromDeliveryStep();
       }
       return;
     }
@@ -756,25 +803,11 @@ const Cart = ({
     );
     if (overStockLine) {
       setErrorMsg(
-        `"${overStockLine.title}" ke liye sirf ${overStockLine._maxStock} piece available hai. Kripya quantity kam karein.`
+        `Only ${overStockLine._maxStock} ${
+          overStockLine._maxStock === 1 ? "unit is" : "units are"
+        } available for "${overStockLine.title}". Please reduce the quantity.`
       );
       setActiveStep(1);
-      return;
-    }
-
-    let activeUser = effectiveUser;
-    if (!activeUser) {
-      activeUser = await resolveSessionUser();
-      if (activeUser) {
-        setSessionUser(activeUser);
-      }
-    }
-
-    if (!activeUser) {
-      setErrorMsg(
-        "Order place karne se pehle kripya apne account mein login karein."
-      );
-      setShowLoginModal(true);
       return;
     }
 
@@ -867,20 +900,21 @@ const Cart = ({
         if (refreshedUser) {
           setSessionUser(refreshedUser);
           setErrorMsg(
-            "Session refresh hua hai — kripya 'Place Order' par dobara tap karein."
+            "Session refreshed — please tap 'Place Order' again."
           );
         } else {
           setStoredAuthToken("");
           setSessionUser(null);
+          setActiveStep(1);
           setErrorMsg(
-            "Session expire ya login nahi hai. Order place karne se pehle login karein."
+            "Session expired or you are not logged in. Please log in to place your order."
           );
           setShowLoginModal(true);
         }
       } else {
         setErrorMsg(
           err?.response?.data?.message ||
-            "Order place karne mein problem aayi. Dobara try karein."
+            "Failed to place order. Please try again."
         );
       }
     } finally {
@@ -937,7 +971,7 @@ const Cart = ({
       <div className="bg-gray-100 min-h-screen py-14 px-4">
         <div className="max-w-md mx-auto bg-white rounded-xl border border-gray-200 p-8 text-center space-y-4 shadow-sm">
           <ShoppingBag className="w-10 h-10 text-orange-500 mx-auto" />
-          <h1 className="text-xl font-black text-gray-900">Cart Khali Hai</h1>
+          <h1 className="text-xl font-black text-gray-900">Your Cart is Empty</h1>
           <Link
             to="/shop"
             className="inline-flex items-center gap-2 bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold px-6 py-3 rounded-lg"
@@ -984,7 +1018,7 @@ const Cart = ({
           <div className="grid grid-cols-3 gap-2">
             {CHECKOUT_STEPS.map((item) => {
               const isCurrent = activeStep === item.step;
-              const isDone = activeStep > item.step;
+              const isDone = loggedIn && activeStep > item.step;
               return (
                 <button
                   key={item.step}
@@ -1004,10 +1038,11 @@ const Cart = ({
             })}
           </div>
 
-          {!loggedIn && (
+          {!checkingSession && !loggedIn && (
             <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2 text-xs">
               <span>
-                Order place karne ke liye <strong>Login</strong> zaroori hai.
+                <strong>Login</strong> is required before proceeding to checkout or
+                placing an order.
               </span>
               <button
                 type="button"
@@ -1423,14 +1458,18 @@ const Cart = ({
                 onClick={() => goToStep(2)}
                 className="w-full bg-orange-500 hover:bg-orange-600 text-white font-extrabold text-xs sm:text-sm py-3 rounded-xl inline-flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
               >
-                <span>Continue to Delivery</span>
+                <span>
+                  {!checkingSession && !loggedIn
+                    ? "Login to Continue"
+                    : "Continue to Delivery"}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </div>
         )}
 
-        {activeStep === 2 && (
+        {loggedIn && activeStep === 2 && (
           <div className="max-w-xl mx-auto bg-white rounded-xl border border-gray-200 p-4 sm:p-6 space-y-4 shadow-xs">
             <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
               <h2 className="text-base sm:text-lg font-black text-gray-900">
@@ -1583,8 +1622,8 @@ const Cart = ({
                         </>
                       ) : (
                         <span>
-                          6-digit pincode daalte hi jagah, delivery days aur
-                          charge dikhenge.
+                          Enter a 6-digit pincode to see location, delivery
+                          days, and charges.
                         </span>
                       )}
                     </p>
@@ -1636,7 +1675,7 @@ const Cart = ({
           </div>
         )}
 
-        {activeStep === 3 && (
+        {loggedIn && activeStep === 3 && (
           <form
             onSubmit={handleCheckout}
             className="max-w-xl mx-auto bg-white rounded-xl border border-gray-200 p-4 sm:p-6 space-y-4 shadow-xs"
@@ -1748,7 +1787,7 @@ const Cart = ({
                 className="flex-1 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-extrabold text-xs sm:text-sm py-3 rounded-xl transition cursor-pointer shadow-sm"
               >
                 {submittingOrder
-                  ? "Order Place Ho Raha Hai..."
+                  ? "Placing Order..."
                   : `Place Order • ₹${grandTotal.toLocaleString("en-IN")}`}
               </button>
             </div>
@@ -1775,7 +1814,7 @@ const Cart = ({
                     Login Required
                   </h3>
                   <p className="text-[11px] text-gray-500">
-                    Order place karne ke liye account mein login karein
+                    Please sign in to your account to place an order
                   </p>
                 </div>
               </div>
@@ -1790,8 +1829,8 @@ const Cart = ({
             </div>
 
             <p className="text-xs text-gray-600 leading-relaxed">
-              Aapka cart safe hai. Login karne ke baad aap turant apna order
-              confirm kar sakte hain.
+              Your cart items are safe. Sign in to continue with delivery and
+              payment.
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-1">
