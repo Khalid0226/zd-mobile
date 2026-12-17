@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { User, Phone, Mail, MapPin, Lock, ShieldCheck } from "lucide-react";
-import api from "../../api/axios";
+import api, { setStoredAuthToken } from "../../api/axios";
 
 const Register = ({ onAuthSuccess }) => {
   const navigate = useNavigate();
@@ -36,6 +36,10 @@ const Register = ({ onAuthSuccess }) => {
         address: cityArea.trim() || "Gomtipur, Ahmedabad, Gujarat",
         password,
       });
+
+      if (data?.token) {
+        setStoredAuthToken(data.token);
+      }
 
       if (onAuthSuccess) onAuthSuccess(data.user);
       navigate("/shop");
