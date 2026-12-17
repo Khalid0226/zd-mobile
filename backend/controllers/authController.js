@@ -2,6 +2,7 @@ import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
 import { sendOtpEmail } from "../utils/sendOtpEmail.js";
+import { signAuthToken } from "../middleware/authMiddleware.js";
 
 const DEFAULT_ADDRESS = "Gomtipur, Ahmedabad, Gujarat";
 const DEFAULT_PINCODE = "380021";
@@ -131,10 +132,13 @@ export const registerUser = async (req, res) => {
     req.session.user = safeUser;
     await saveSession(req);
 
+    const token = signAuthToken(user._id);
+
     return res.status(201).json({
       ok: true,
       message: "Account created successfully",
       user: safeUser,
+      token,
     });
   } catch (error) {
     if (error?.code === 11000) {
@@ -198,10 +202,13 @@ export const loginUser = async (req, res) => {
     req.session.user = safeUser;
     await saveSession(req);
 
+    const token = signAuthToken(user._id);
+
     return res.status(200).json({
       ok: true,
       message: "Login successful",
       user: safeUser,
+      token,
     });
   } catch (error) {
     return res.status(500).json({
@@ -470,6 +477,7 @@ export const getMe = async (req, res) => {
     return res.status(200).json({
       ok: true,
       user: safeUser,
+      token: signAuthToken(user._id),
     });
   } catch (error) {
     return res.status(500).json({

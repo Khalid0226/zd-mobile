@@ -24,7 +24,7 @@ import {
   LogIn,
   X,
 } from "lucide-react";
-import api from "../api/axios";
+import api, { setStoredAuthToken } from "../api/axios";
 
 const DEFAULT_PINCODE = "380021";
 
@@ -176,9 +176,7 @@ const isPcOrLaptopItem = (item) => {
 };
 
 const getItemColorValue = (item) =>
-  String(
-    item?.color || item?.colour || item?.selectedColor || ""
-  ).trim();
+  String(item?.color || item?.colour || item?.selectedColor || "").trim();
 
 const getItemRawVariantValue = (item) => {
   const explicit = String(
@@ -443,6 +441,9 @@ const readStoredUser = () => {
       const raw = localStorage.getItem(key);
       if (!raw) continue;
       const parsed = JSON.parse(raw);
+      if (parsed?.token) {
+        setStoredAuthToken(parsed.token);
+      }
       const candidate = parsed?.user || parsed;
       if (isUserLoggedIn(candidate)) {
         return candidate;
@@ -459,6 +460,9 @@ const resolveSessionUser = async () => {
   for (const url of endpoints) {
     try {
       const { data } = await api.get(url);
+      if (data?.token) {
+        setStoredAuthToken(data.token);
+      }
       const candidate = data?.user || data?.data || data;
       if (isUserLoggedIn(candidate)) {
         return candidate;
@@ -884,11 +888,20 @@ const Cart = ({
       setOrderSuccess(finalOrder);
     } catch (err) {
       if (err?.response?.status === 401) {
-        setSessionUser(null);
-        setErrorMsg(
-          "Session expire ya login nahi hai. Order place karne se pehle login karein."
-        );
-        setShowLoginModal(true);
+        const refreshedUser = await resolveSessionUser();
+        if (refreshedUser) {
+          setSessionUser(refreshedUser);
+          setErrorMsg(
+            "Session refresh hua hai — kripya 'Place Order' par dobara tap karein."
+          );
+        } else {
+          setStoredAuthToken("");
+          setSessionUser(null);
+          setErrorMsg(
+            "Session expire ya login nahi hai. Order place karne se pehle login karein."
+          );
+          setShowLoginModal(true);
+        }
       } else {
         setErrorMsg(
           err?.response?.data?.message ||
@@ -1659,7 +1672,7 @@ const Cart = ({
                   {fulfillmentMode === "pickup"
                     ? "Store Pickup"
                     : "Home Delivery"}{" "}
-                  • {customerName || "Customer"}
+                  - {customerName || "Customer"}
                 </p>
                 <p className="font-bold text-gray-900 truncate">
                   {fulfillmentMode === "pickup"

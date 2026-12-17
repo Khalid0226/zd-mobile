@@ -5,16 +5,21 @@ import {
   getAllOrders,
   updateOrderStatus,
 } from "../controllers/orderController.js";
-import { protect, adminOnly } from "../middleware/authMiddleware.js";
+import {
+  protect,
+  adminOnly,
+  resolveAuthenticatedUserId,
+} from "../middleware/authMiddleware.js";
 import User from "../models/User.js";
 
 const router = express.Router();
 
 const attachSessionUserIfPresent = async (req, res, next) => {
   if (req.user) return next();
-  if (!req.session?.userId) return next();
+  const authUserId = resolveAuthenticatedUserId(req);
+  if (!authUserId) return next();
   try {
-    const user = await User.findById(req.session.userId).select("-password");
+    const user = await User.findById(authUserId).select("-password");
     if (user) {
       req.user = user;
     }
