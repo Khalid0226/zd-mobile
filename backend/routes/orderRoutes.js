@@ -1,6 +1,8 @@
 import express from "express";
 import {
   createOrder,
+  createRazorpayOrder,
+  verifyRazorpayPayment,
   getMyOrders,
   getAllOrders,
   updateOrderStatus,
@@ -39,10 +41,22 @@ const requireAuthenticatedUser = async (req, res, next) => {
 
   return res.status(401).json({
     ok: false,
-    message: "Order place karne ke liye kripya login karein.",
+    message: "Please log in to place an order.",
   });
 };
 
+router.post(
+  "/razorpay/create-order",
+  attachSessionUserIfPresent,
+  requireAuthenticatedUser,
+  createRazorpayOrder
+);
+router.post(
+  "/razorpay/verify",
+  attachSessionUserIfPresent,
+  requireAuthenticatedUser,
+  verifyRazorpayPayment
+);
 router.post(
   "/",
   attachSessionUserIfPresent,

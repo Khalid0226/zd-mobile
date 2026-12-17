@@ -27,6 +27,7 @@ import {
 import api, { setStoredAuthToken } from "../api/axios";
 
 const DEFAULT_PINCODE = "380021";
+const RAZORPAY_SCRIPT_SRC = "https://checkout.razorpay.com/v1/checkout.js";
 
 const PICKUP_BRANCHES = [
   {
@@ -49,9 +50,11 @@ const PAYMENT_OPTIONS = [
   {
     id: "UPI (GPay / PhonePe / Paytm)",
     title: "UPI Apps (GPay, PhonePe, Paytm, BHIM)",
-    subtitle: "Instant UPI payment or QR scan at store/delivery",
+    subtitle: "Instant online payment via Razorpay UPI",
     icon: Smartphone,
     needsUpiInput: true,
+    isOnlineRazorpay: true,
+    razorpayMethod: "upi",
   },
   {
     id: "Cash on Delivery / Pickup",
@@ -59,20 +62,25 @@ const PAYMENT_OPTIONS = [
     subtitle: "Pay with cash or UPI scan upon delivery or pickup",
     icon: Banknote,
     needsUpiInput: false,
+    isOnlineRazorpay: false,
   },
   {
     id: "Credit / Debit Card",
     title: "Credit or Debit Card",
-    subtitle: "Visa, Mastercard, RuPay • Card swipe / online payment",
+    subtitle: "Visa, Mastercard, RuPay • Secure Razorpay checkout",
     icon: CreditCard,
     needsUpiInput: false,
+    isOnlineRazorpay: true,
+    razorpayMethod: "card",
   },
   {
     id: "Net Banking",
     title: "Net Banking",
-    subtitle: "Major Indian banks supported for direct transfer",
+    subtitle: "Major Indian banks supported via Razorpay",
     icon: Building2,
     needsUpiInput: false,
+    isOnlineRazorpay: true,
+    razorpayMethod: "netbanking",
   },
 ];
 
@@ -453,6 +461,32 @@ const resolveSessionUser = async () => {
   return null;
 };
 
+const loadRazorpayCheckoutScript = () =>
+  new Promise((resolve) => {
+    if (window.Razorpay) {
+      resolve(true);
+      return;
+    }
+
+    const existing = document.querySelector(
+      `script[src="${RAZORPAY_SCRIPT_SRC}"]`
+    );
+    if (existing) {
+      existing.addEventListener("load", () => resolve(Boolean(window.Razorpay)), {
+        once: true,
+      });
+      existing.addEventListener("error", () => resolve(false), { once: true });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = RAZORPAY_SCRIPT_SRC;
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+
 const Cart = ({
   cart = [],
   user = null,
@@ -782,6 +816,170 @@ const Cart = ({
     onAddToCart && onAddToCart(savedItem, safeQty);
   };
 
+  const finalizeConfirmedOrder = (savedBackendOrder, fallbackPayload) => {
+    const finalOrder =
+      savedBackendOrder && typeof savedBackendOrder === "object"
+        ? {
+            ...fallbackPayload,
+            ...savedBackendOrder,
+            id:
+              savedBackendOrder.orderNumber ||
+              savedBackendOrder.id ||
+              savedBackendOrder._id ||
+              fallbackPayload.id,
+          }
+        : fallbackPayload;
+
+    onPlaceOrder && onPlaceOrder(finalOrder);
+    onClearCart && onClearCart();
+    setOrderSuccess(finalOrder);
+  };
+
+  const handleCheckoutError = async (err) => {
+    if (err?.response?.status === 401) {
+      const refreshedUser = await resolveSessionUser();
+      if (refreshedUser) {
+        setSessionUser(refreshedUser);
+        setErrorMsg("Session refreshed — please tap 'Place Order' again.");
+      } else {
+        setStoredAuthToken("");
+        setSessionUser(null);
+        setActiveStep(1);
+        setErrorMsg(
+          "Session expired or you are not logged in. Please log in to place your order."
+        );
+        setShowLoginModal(true);
+      }
+      return;
+    }
+
+    setErrorMsg(
+      err?.response?.data?.message ||
+        err?.message ||
+        "Failed to place order. Please try again."
+    );
+  };
+
+  const openRazorpayPaymentModal = async (baseOrderPayload) => {
+    const scriptReady = await loadRazorpayCheckoutScript();
+    if (!scriptReady || !window.Razorpay) {
+      setErrorMsg(
+        "Unable to load Razorpay checkout script. Please check your connection and try again."
+      );
+      setSubmittingOrder(false);
+      return;
+    }
+
+    let orderResponseData;
+    try {
+      const { data } = await api.post(
+        "/orders/razorpay/create-order",
+        baseOrderPayload
+      );
+      orderResponseData = data;
+    } catch (err) {
+      await handleCheckoutError(err);
+      setSubmittingOrder(false);
+      return;
+    }
+
+    const rzpOrder = orderResponseData?.razorpayOrder;
+    const keyId =
+      orderResponseData?.keyId || import.meta.env?.VITE_RAZORPAY_KEY_ID || "";
+
+    if (!keyId || !rzpOrder?.id) {
+      setErrorMsg(
+        orderResponseData?.message ||
+          "Razorpay order could not be initialized. Please try again."
+      );
+      setSubmittingOrder(false);
+      return;
+    }
+
+    const prefill = {
+      name: customerName.trim(),
+      email: customerEmail.trim() || undefined,
+      contact: customerPhone.trim(),
+    };
+
+    if (selectedPaymentMeta.needsUpiInput && upiId.trim()) {
+      prefill.vpa = upiId.trim();
+    }
+
+    let paymentHandled = false;
+
+    const rzpOptions = {
+      key: keyId,
+      amount: rzpOrder.amount,
+      currency: rzpOrder.currency || "INR",
+      name: "ZD Mobile Store",
+      description: `Order ${baseOrderPayload.id} (${totalItems} ${
+        totalItems === 1 ? "item" : "items"
+      })`,
+      order_id: rzpOrder.id,
+      prefill,
+      notes: {
+        orderNumber: baseOrderPayload.id,
+        fulfillmentMode,
+      },
+      theme: {
+        color: "#f97316",
+      },
+      handler: async (paymentResponse) => {
+        paymentHandled = true;
+        setSubmittingOrder(true);
+        try {
+          const { data: verifyData } = await api.post(
+            "/orders/razorpay/verify",
+            {
+              ...baseOrderPayload,
+              razorpay_order_id: paymentResponse.razorpay_order_id,
+              razorpay_payment_id: paymentResponse.razorpay_payment_id,
+              razorpay_signature: paymentResponse.razorpay_signature,
+            }
+          );
+
+          const savedBackendOrder = verifyData?.order || verifyData?.data || null;
+          finalizeConfirmedOrder(savedBackendOrder, {
+            ...baseOrderPayload,
+            paymentStatus: "Paid",
+            razorpayOrderId: paymentResponse.razorpay_order_id,
+            razorpayPaymentId: paymentResponse.razorpay_payment_id,
+          });
+        } catch (verifyErr) {
+          await handleCheckoutError(verifyErr);
+        } finally {
+          setSubmittingOrder(false);
+        }
+      },
+      modal: {
+        ondismiss: () => {
+          if (!paymentHandled) {
+            setErrorMsg(
+              "Payment was cancelled before completion. No order was placed."
+            );
+            setSubmittingOrder(false);
+          }
+        },
+      },
+    };
+
+    const rzpInstance = new window.Razorpay(rzpOptions);
+
+    rzpInstance.on("payment.failed", (resp) => {
+      paymentHandled = true;
+      setErrorMsg(
+        resp?.error?.description ||
+          resp?.error?.reason ||
+          "Payment failed. Please try another method or try again."
+      );
+      setSubmittingOrder(false);
+    });
+
+    setSubmittingOrder(false);
+    rzpInstance.open();
+  };
+
   const handleCheckout = async (e) => {
     e.preventDefault();
     setErrorMsg("");
@@ -875,48 +1073,17 @@ const Cart = ({
 
     setSubmittingOrder(true);
 
+    if (selectedPaymentMeta.isOnlineRazorpay) {
+      await openRazorpayPaymentModal(baseOrderPayload);
+      return;
+    }
+
     try {
       const { data } = await api.post("/orders", baseOrderPayload);
       const savedBackendOrder = data?.order || data?.data || null;
-      const finalOrder =
-        savedBackendOrder && typeof savedBackendOrder === "object"
-          ? {
-              ...baseOrderPayload,
-              ...savedBackendOrder,
-              id:
-                savedBackendOrder.orderNumber ||
-                savedBackendOrder.id ||
-                savedBackendOrder._id ||
-                baseOrderPayload.id,
-            }
-          : baseOrderPayload;
-
-      onPlaceOrder && onPlaceOrder(finalOrder);
-      onClearCart && onClearCart();
-      setOrderSuccess(finalOrder);
+      finalizeConfirmedOrder(savedBackendOrder, baseOrderPayload);
     } catch (err) {
-      if (err?.response?.status === 401) {
-        const refreshedUser = await resolveSessionUser();
-        if (refreshedUser) {
-          setSessionUser(refreshedUser);
-          setErrorMsg(
-            "Session refreshed — please tap 'Place Order' again."
-          );
-        } else {
-          setStoredAuthToken("");
-          setSessionUser(null);
-          setActiveStep(1);
-          setErrorMsg(
-            "Session expired or you are not logged in. Please log in to place your order."
-          );
-          setShowLoginModal(true);
-        }
-      } else {
-        setErrorMsg(
-          err?.response?.data?.message ||
-            "Failed to place order. Please try again."
-        );
-      }
+      await handleCheckoutError(err);
     } finally {
       setSubmittingOrder(false);
     }
@@ -1787,7 +1954,11 @@ const Cart = ({
                 className="flex-1 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white font-extrabold text-xs sm:text-sm py-3 rounded-xl transition cursor-pointer shadow-sm"
               >
                 {submittingOrder
-                  ? "Placing Order..."
+                  ? selectedPaymentMeta.isOnlineRazorpay
+                    ? "Opening Razorpay..."
+                    : "Placing Order..."
+                  : selectedPaymentMeta.isOnlineRazorpay
+                  ? `Pay with Razorpay • ₹${grandTotal.toLocaleString("en-IN")}`
                   : `Place Order • ₹${grandTotal.toLocaleString("en-IN")}`}
               </button>
             </div>

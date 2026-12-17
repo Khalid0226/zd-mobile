@@ -190,6 +190,32 @@ const orderSchema = new mongoose.Schema(
       default: "UPI (GPay / PhonePe / Paytm)",
       trim: true,
     },
+    paymentStatus: {
+      type: String,
+      enum: ["Pending", "Paid", "Failed", "Refunded"],
+      default: "Pending",
+      index: true,
+    },
+    razorpayOrderId: {
+      type: String,
+      default: "",
+      trim: true,
+      index: true,
+    },
+    razorpayPaymentId: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    razorpaySignature: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    paidAt: {
+      type: Date,
+      default: null,
+    },
     upiId: {
       type: String,
       default: "",

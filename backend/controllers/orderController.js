@@ -1,4 +1,6 @@
+import crypto from "crypto";
 import mongoose from "mongoose";
+import Razorpay from "razorpay";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 import {
@@ -45,6 +47,35 @@ const NON_CANCELLABLE_FOR_CUSTOMER = new Set([
   "cancelled",
   "canceled",
 ]);
+
+const getRazorpayClient = () => {
+  const keyId = String(process.env.RAZORPAY_KEY_ID || "").trim();
+  const keySecret = String(process.env.RAZORPAY_KEY_SECRET || "").trim();
+
+  if (!keyId || !keySecret) {
+    return null;
+  }
+
+  return {
+    keyId,
+    keySecret,
+    client: new Razorpay({
+      key_id: keyId,
+      key_secret: keySecret,
+    }),
+  };
+};
+
+const isOfflinePaymentMethod = (method = "") => {
+  const m = String(method || "").toLowerCase().trim();
+  return (
+    m.includes("cod") ||
+    m.includes("cash on delivery") ||
+    m.includes("pay at store") ||
+    m.includes("store pickup") ||
+    m.includes("pickup")
+  );
+};
 
 const normalizeUnitsForQty = (rawUnits = [], qty = 1, existingUnits = []) => {
   const safeQty = Math.max(1, toNonNegInt(qty, 1));
@@ -435,7 +466,7 @@ const deductStockForItems = async (normalizedItems) => {
     if (bucket.totalQty > currentTotalStock) {
       return {
         ok: false,
-        message: `"${prod.title}" ke liye sirf ${currentTotalStock} piece stock mein available hai (requested: ${bucket.totalQty}).`,
+        message: `Only ${currentTotalStock} unit(s) available in stock for "${prod.title}" (requested: ${bucket.totalQty}).`,
       };
     }
 
@@ -459,9 +490,9 @@ const deductStockForItems = async (normalizedItems) => {
         if (nextReq > avail) {
           return {
             ok: false,
-            message: `"${prod.title}" (${colObj.name} - ${getRamRomLabel(
+            message: `Only ${avail} unit(s) available for "${prod.title}" (${colObj.name} - ${getRamRomLabel(
               ramList[rIdx]
-            )}) ke liye sirf ${avail} piece available hai.`,
+            )}).`,
           };
         }
         perRamRomRequested.set(key, nextReq);
@@ -472,7 +503,7 @@ const deductStockForItems = async (normalizedItems) => {
         if (nextReq > avail) {
           return {
             ok: false,
-            message: `"${prod.title}" (${colObj.name}) ke liye sirf ${avail} piece available hai.`,
+            message: `Only ${avail} unit(s) available for "${prod.title}" (${colObj.name}).`,
           };
         }
         perColorRequested.set(key, nextReq);
@@ -485,9 +516,9 @@ const deductStockForItems = async (normalizedItems) => {
           if (nextReq > avail) {
             return {
               ok: false,
-              message: `"${prod.title}" (${getRamRomLabel(
+              message: `Only ${avail} unit(s) available for "${prod.title}" (${getRamRomLabel(
                 prod.variants[vIdx]
-              )}) ke liye sirf ${avail} piece available hai.`,
+              )}).`,
             };
           }
           perTopVariantRequested.set(key, nextReq);
@@ -500,7 +531,7 @@ const deductStockForItems = async (normalizedItems) => {
     if (directProductRequested > currentTotalStock) {
       return {
         ok: false,
-        message: `"${prod.title}" ke liye sirf ${currentTotalStock} piece stock mein available hai (requested: ${directProductRequested}).`,
+        message: `Only ${currentTotalStock} unit(s) available in stock for "${prod.title}" (requested: ${directProductRequested}).`,
       };
     }
 
@@ -624,264 +655,490 @@ const restoreStockForOrder = async (orderDoc) => {
   }
 };
 
-// POST /api/orders
+const buildValidatedOrderPayload = async (body = {}, user = null, session = null) => {
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  if (rawItems.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      message: "At least 1 item is required in the cart to place an order.",
+    };
+  }
+
+  const cleanName = String(body.customerName ?? user?.name ?? "").trim();
+  const cleanPhone = String(body.customerPhone ?? user?.phone ?? "").trim();
+  const cleanEmail = String(body.customerEmail ?? user?.email ?? "")
+    .trim()
+    .toLowerCase();
+  const cleanAddress = String(body.address ?? "").trim();
+
+  if (!cleanName || !cleanPhone || !cleanAddress) {
+    return {
+      ok: false,
+      status: 400,
+      message: "Customer name, phone number, and delivery/pickup address are required.",
+    };
+  }
+
+  const normalizedItems = [];
+
+  for (let idx = 0; idx < rawItems.length; idx += 1) {
+    const item = rawItems[idx] || {};
+    const qty = Math.max(1, toNonNegInt(item.qty ?? item.quantity, 1));
+    const rawPid =
+      extractObjectIdString(item.productId) ||
+      extractObjectIdString(item._id) ||
+      extractObjectIdString(item.id) ||
+      "";
+    const variant = String(
+      item.variant || item.storage || item.ram || item.selectedVariant || ""
+    ).trim();
+    const color = String(
+      item.color || item.colour || item.selectedColor || ""
+    ).trim();
+
+    const dbProd = await findProductDocByItem(item);
+
+    let price = toNonNegNumber(item.price ?? item.sellingPrice, 0);
+    let mrp = Math.max(
+      price,
+      toNonNegNumber(item.mrp ?? item.originalPrice, price)
+    );
+    let title = String(item.title || item.name || "Store Item").trim();
+    let brand = String(item.brand || "ZD Mobile").trim();
+    let image = String(item.image || "");
+
+    if (dbProd) {
+      const basePrice = toNonNegNumber(
+        dbProd.price ?? dbProd.sellingPrice,
+        price
+      );
+      const baseMrp = Math.max(
+        basePrice,
+        toNonNegNumber(dbProd.mrp ?? dbProd.originalPrice, basePrice)
+      );
+
+      const cIdx = findMatchingColorIndex(dbProd.colorOptions, color);
+      const colObj = cIdx !== -1 ? dbProd.colorOptions[cIdx] : null;
+      const ramList = Array.isArray(colObj?.ramRomOptions)
+        ? colObj.ramRomOptions
+        : [];
+      const rIdx = findMatchingRamRomIndex(ramList, variant);
+      const matchedRam = rIdx !== -1 ? ramList[rIdx] : null;
+
+      if (matchedRam) {
+        const hasExplicitRPrice =
+          matchedRam.price !== undefined &&
+          matchedRam.price !== null &&
+          String(matchedRam.price).trim() !== "";
+        price = hasExplicitRPrice
+          ? Math.max(0, toNonNegNumber(matchedRam.price, basePrice))
+          : Math.max(
+              0,
+              basePrice + toSignedNumber(matchedRam.priceDelta, 0)
+            );
+        mrp =
+          toNonNegNumber(matchedRam.mrp, 0) > price
+            ? toNonNegNumber(matchedRam.mrp, price)
+            : Math.max(price, baseMrp);
+      } else {
+        const vIdx = findMatchingRamRomIndex(dbProd.variants, variant);
+        const matchedVariant = vIdx !== -1 ? dbProd.variants[vIdx] : null;
+        const delta = matchedVariant
+          ? toSignedNumber(matchedVariant.priceDelta, 0)
+          : 0;
+
+        price = Math.max(0, basePrice + delta);
+        mrp =
+          matchedVariant && toNonNegNumber(matchedVariant.mrp, 0) > price
+            ? toNonNegNumber(matchedVariant.mrp, price)
+            : Math.max(price, baseMrp + Math.max(0, delta));
+      }
+
+      title = String(dbProd.title || dbProd.name || title).trim();
+      brand = String(dbProd.brand || brand).trim();
+      image =
+        image ||
+        String(
+          colObj?.image ||
+            dbProd.image ||
+            (Array.isArray(dbProd.images) ? dbProd.images[0] : "") ||
+            ""
+        ).trim();
+    }
+
+    const lineTotal = price * qty;
+
+    normalizedItems.push({
+      productId: dbProd ? String(dbProd._id) : rawPid || `item_${idx + 1}`,
+      _resolvedDocId: dbProd ? String(dbProd._id) : "",
+      title,
+      brand,
+      variant,
+      color,
+      image,
+      qty,
+      price,
+      mrp,
+      lineTotal,
+      units: [],
+    });
+  }
+
+  const orderItemsPayload = normalizedItems.map(
+    ({ _resolvedDocId, ...rest }) => rest
+  );
+
+  const computedItemsCount = orderItemsPayload.reduce(
+    (sum, it) => sum + it.qty,
+    0
+  );
+  const subtotal = orderItemsPayload.reduce(
+    (sum, it) => sum + it.lineTotal,
+    0
+  );
+  const mrpTotal = orderItemsPayload.reduce(
+    (sum, it) => sum + it.mrp * it.qty,
+    0
+  );
+
+  const fulfillmentMode =
+    body.fulfillmentMode === "delivery" ? "delivery" : "pickup";
+  const cleanPincode =
+    String(body.pincode ?? user?.pincode ?? "380021")
+      .replace(/\D/g, "")
+      .slice(0, 6) || "380021";
+
+  const itemDiscount = Math.max(0, mrpTotal - subtotal);
+  const { couponCode, couponDiscount } = computeServerCouponDiscount(
+    body.couponCode,
+    subtotal
+  );
+  const deliveryFee = computeServerDeliveryFee(
+    fulfillmentMode,
+    cleanPincode,
+    subtotal
+  );
+  const totalAmount = Math.max(0, subtotal - couponDiscount + deliveryFee);
+  const totalSavings = itemDiscount + couponDiscount;
+
+  return {
+    ok: true,
+    cleanName,
+    cleanPhone,
+    cleanEmail,
+    cleanAddress,
+    normalizedItems,
+    orderItemsPayload,
+    computedItemsCount,
+    subtotal,
+    mrpTotal,
+    itemDiscount,
+    couponCode,
+    couponDiscount,
+    totalSavings,
+    deliveryFee,
+    totalAmount,
+    fulfillmentMode,
+    cleanPincode,
+    sessionUserId: user?._id || session?.userId || null,
+  };
+};
+
+const persistOrderWithStockAndEmail = async ({
+  body,
+  pricing,
+  paymentMethod,
+  paymentStatus,
+  razorpayOrderId = "",
+  razorpayPaymentId = "",
+  razorpaySignature = "",
+}) => {
+  const stockCheck = await deductStockForItems(pricing.normalizedItems);
+  if (!stockCheck.ok) {
+    return {
+      ok: false,
+      status: 400,
+      message: stockCheck.message,
+    };
+  }
+
+  const providedOrderNum = String(body.id || body.orderNumber || "").trim();
+  let orderNumber =
+    providedOrderNum ||
+    `ZD-${Math.floor(100000 + Math.random() * 900000)}`;
+
+  const existingOrder = await Order.findOne({ orderNumber }).lean();
+  if (existingOrder) {
+    orderNumber = `ZD-${Math.floor(100000 + Math.random() * 900000)}-${Date.now()
+      .toString()
+      .slice(-3)}`;
+  }
+
+  const created = await Order.create({
+    orderNumber,
+    user: pricing.sessionUserId,
+    customerName: pricing.cleanName,
+    customerPhone: pricing.cleanPhone,
+    customerEmail: pricing.cleanEmail,
+    fulfillmentMode: pricing.fulfillmentMode,
+    pickupBranch: String(body.pickupBranch || "").trim(),
+    pickupBranchLabel: String(body.pickupBranchLabel || "").trim(),
+    pickupSlot: String(body.pickupSlot || "").trim(),
+    pincode: pricing.cleanPincode,
+    deliveryPlace: String(body.deliveryPlace || "").trim(),
+    deliveryZone: String(body.deliveryZone || "").trim(),
+    estimatedDelivery: String(body.estimatedDelivery || "").trim(),
+    address: pricing.cleanAddress,
+    orderNote: String(body.orderNote || "").trim(),
+    paymentMethod,
+    paymentStatus,
+    razorpayOrderId,
+    razorpayPaymentId,
+    razorpaySignature,
+    paidAt: paymentStatus === "Paid" ? new Date() : null,
+    upiId: String(body.upiId || "").trim(),
+    items: pricing.orderItemsPayload,
+    totalItems: pricing.computedItemsCount,
+    mrpTotal: pricing.mrpTotal,
+    itemDiscount: pricing.itemDiscount,
+    subtotal: pricing.subtotal,
+    couponCode: pricing.couponCode,
+    couponDiscount: pricing.couponDiscount,
+    totalSavings: pricing.totalSavings,
+    deliveryFee: pricing.deliveryFee,
+    totalAmount: pricing.totalAmount,
+    status: "Confirmed",
+    trackingNumber:
+      pricing.fulfillmentMode === "pickup"
+        ? ""
+        : String(body.trackingNumber || body.trackingNo || "").trim(),
+    courierPartner:
+      pricing.fulfillmentMode === "pickup"
+        ? ""
+        : String(
+            body.courierPartner || body.courierName || body.courier || ""
+          ).trim(),
+    shippedAt: null,
+    deliveredAt: null,
+    cancelledAt: null,
+    invoiceSentAt: null,
+  });
+
+  if (pricing.cleanEmail) {
+    try {
+      await sendOrderPlacedEmail(created);
+    } catch (mailErr) {
+      console.error("Order placed email failed:", mailErr);
+    }
+  }
+
+  return {
+    ok: true,
+    status: 201,
+    order: formatOrderResponse(created),
+  };
+};
+
+// POST /api/orders/razorpay/create-order
+export const createRazorpayOrder = async (req, res) => {
+  try {
+    const rzp = getRazorpayClient();
+    if (!rzp) {
+      return res.status(500).json({
+        ok: false,
+        message: "Razorpay keys are not configured on the server.",
+      });
+    }
+
+    const body = req.body || {};
+    const pricing = await buildValidatedOrderPayload(body, req.user, req.session);
+    if (!pricing.ok) {
+      return res.status(pricing.status || 400).json({
+        ok: false,
+        message: pricing.message,
+      });
+    }
+
+    const amountInPaise = Math.round(pricing.totalAmount * 100);
+    if (amountInPaise <= 0) {
+      return res.status(400).json({
+        ok: false,
+        message: "Order total must be greater than zero for online payment.",
+      });
+    }
+
+    const receiptId = `rcpt_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const razorpayOrder = await rzp.client.orders.create({
+      amount: amountInPaise,
+      currency: "INR",
+      receipt: receiptId,
+      notes: {
+        customerName: pricing.cleanName,
+        customerPhone: pricing.cleanPhone,
+        fulfillmentMode: pricing.fulfillmentMode,
+      },
+    });
+
+    return res.status(200).json({
+      ok: true,
+      keyId: rzp.keyId,
+      razorpayOrder,
+      amount: pricing.totalAmount,
+      amountInPaise,
+      currency: "INR",
+    });
+  } catch (error) {
+    console.error("createRazorpayOrder error:", error);
+    return res.status(500).json({
+      ok: false,
+      message: error.message || "Failed to initialize Razorpay payment.",
+    });
+  }
+};
+
+// POST /api/orders/razorpay/verify
+export const verifyRazorpayPayment = async (req, res) => {
+  try {
+    const rzp = getRazorpayClient();
+    if (!rzp) {
+      return res.status(500).json({
+        ok: false,
+        message: "Razorpay keys are not configured on the server.",
+      });
+    }
+
+    const body = req.body || {};
+    const razorpayOrderId = String(body.razorpay_order_id || "").trim();
+    const razorpayPaymentId = String(body.razorpay_payment_id || "").trim();
+    const razorpaySignature = String(body.razorpay_signature || "").trim();
+
+    if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+      return res.status(400).json({
+        ok: false,
+        message: "Missing Razorpay payment verification details.",
+      });
+    }
+
+    const expectedSignature = crypto
+      .createHmac("sha256", rzp.keySecret)
+      .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+      .digest("hex");
+
+    const isSignatureValid =
+      expectedSignature.length === razorpaySignature.length &&
+      crypto.timingSafeEqual(
+        Buffer.from(expectedSignature),
+        Buffer.from(razorpaySignature)
+      );
+
+    if (!isSignatureValid) {
+      return res.status(400).json({
+        ok: false,
+        message: "Payment signature verification failed. Order was not placed.",
+      });
+    }
+
+    const existingPaidOrder = await Order.findOne({ razorpayPaymentId });
+    if (existingPaidOrder) {
+      return res.status(200).json({
+        ok: true,
+        message: "Payment already verified and order placed.",
+        order: formatOrderResponse(existingPaidOrder),
+      });
+    }
+
+    const pricing = await buildValidatedOrderPayload(body, req.user, req.session);
+    if (!pricing.ok) {
+      return res.status(pricing.status || 400).json({
+        ok: false,
+        message: pricing.message,
+      });
+    }
+
+    const paymentMethod = String(
+      body.paymentMethod || "Razorpay (UPI / Card / Net Banking)"
+    ).trim();
+
+    const saved = await persistOrderWithStockAndEmail({
+      body,
+      pricing,
+      paymentMethod,
+      paymentStatus: "Paid",
+      razorpayOrderId,
+      razorpayPaymentId,
+      razorpaySignature,
+    });
+
+    if (!saved.ok) {
+      return res.status(saved.status || 400).json({
+        ok: false,
+        message: saved.message,
+      });
+    }
+
+    return res.status(201).json({
+      ok: true,
+      message: "Payment verified and order placed successfully.",
+      order: saved.order,
+    });
+  } catch (error) {
+    console.error("verifyRazorpayPayment error:", error);
+    return res.status(500).json({
+      ok: false,
+      message: error.message || "Failed to verify payment and place order.",
+    });
+  }
+};
+
+// POST /api/orders (Offline / Pay-at-store / COD orders)
 export const createOrder = async (req, res) => {
   try {
     const body = req.body || {};
-    const rawItems = Array.isArray(body.items) ? body.items : [];
+    const paymentMethod = String(
+      body.paymentMethod || "UPI (GPay / PhonePe / Paytm)"
+    ).trim();
 
-    if (rawItems.length === 0) {
+    if (!isOfflinePaymentMethod(paymentMethod)) {
       return res.status(400).json({
         ok: false,
         message:
-          "Order place karne ke liye cart mein kam se kam 1 item hona chahiye.",
+          "Online payment methods must be completed and verified through Razorpay checkout.",
       });
     }
 
-    const cleanName = String(body.customerName ?? req.user?.name ?? "").trim();
-    const cleanPhone = String(
-      body.customerPhone ?? req.user?.phone ?? ""
-    ).trim();
-    const cleanEmail = String(body.customerEmail ?? req.user?.email ?? "")
-      .trim()
-      .toLowerCase();
-    const cleanAddress = String(body.address ?? "").trim();
-
-    if (!cleanName || !cleanPhone || !cleanAddress) {
-      return res.status(400).json({
+    const pricing = await buildValidatedOrderPayload(body, req.user, req.session);
+    if (!pricing.ok) {
+      return res.status(pricing.status || 400).json({
         ok: false,
-        message: "Customer name, phone aur address/store zaroori hai.",
+        message: pricing.message,
       });
     }
 
-    const normalizedItems = [];
-
-    for (let idx = 0; idx < rawItems.length; idx += 1) {
-      const item = rawItems[idx] || {};
-      const qty = Math.max(1, toNonNegInt(item.qty ?? item.quantity, 1));
-      const rawPid =
-        extractObjectIdString(item.productId) ||
-        extractObjectIdString(item._id) ||
-        extractObjectIdString(item.id) ||
-        "";
-      const variant = String(
-        item.variant || item.storage || item.ram || item.selectedVariant || ""
-      ).trim();
-      const color = String(
-        item.color || item.colour || item.selectedColor || ""
-      ).trim();
-
-      const dbProd = await findProductDocByItem(item);
-
-      let price = toNonNegNumber(item.price ?? item.sellingPrice, 0);
-      let mrp = Math.max(
-        price,
-        toNonNegNumber(item.mrp ?? item.originalPrice, price)
-      );
-      let title = String(item.title || item.name || "Store Item").trim();
-      let brand = String(item.brand || "ZD Mobile").trim();
-      let image = String(item.image || "");
-
-      if (dbProd) {
-        const basePrice = toNonNegNumber(
-          dbProd.price ?? dbProd.sellingPrice,
-          price
-        );
-        const baseMrp = Math.max(
-          basePrice,
-          toNonNegNumber(dbProd.mrp ?? dbProd.originalPrice, basePrice)
-        );
-
-        const cIdx = findMatchingColorIndex(dbProd.colorOptions, color);
-        const colObj = cIdx !== -1 ? dbProd.colorOptions[cIdx] : null;
-        const ramList = Array.isArray(colObj?.ramRomOptions)
-          ? colObj.ramRomOptions
-          : [];
-        const rIdx = findMatchingRamRomIndex(ramList, variant);
-        const matchedRam = rIdx !== -1 ? ramList[rIdx] : null;
-
-        if (matchedRam) {
-          const hasExplicitRPrice =
-            matchedRam.price !== undefined &&
-            matchedRam.price !== null &&
-            String(matchedRam.price).trim() !== "";
-          price = hasExplicitRPrice
-            ? Math.max(0, toNonNegNumber(matchedRam.price, basePrice))
-            : Math.max(
-                0,
-                basePrice + toSignedNumber(matchedRam.priceDelta, 0)
-              );
-          mrp =
-            toNonNegNumber(matchedRam.mrp, 0) > price
-              ? toNonNegNumber(matchedRam.mrp, price)
-              : Math.max(price, baseMrp);
-        } else {
-          const vIdx = findMatchingRamRomIndex(dbProd.variants, variant);
-          const matchedVariant = vIdx !== -1 ? dbProd.variants[vIdx] : null;
-          const delta = matchedVariant
-            ? toSignedNumber(matchedVariant.priceDelta, 0)
-            : 0;
-
-          price = Math.max(0, basePrice + delta);
-          mrp =
-            matchedVariant && toNonNegNumber(matchedVariant.mrp, 0) > price
-              ? toNonNegNumber(matchedVariant.mrp, price)
-              : Math.max(price, baseMrp + Math.max(0, delta));
-        }
-
-        title = String(dbProd.title || dbProd.name || title).trim();
-        brand = String(dbProd.brand || brand).trim();
-        image =
-          image ||
-          String(
-            colObj?.image ||
-              dbProd.image ||
-              (Array.isArray(dbProd.images) ? dbProd.images[0] : "") ||
-              ""
-          ).trim();
-      }
-
-      const lineTotal = price * qty;
-
-      normalizedItems.push({
-        productId: dbProd ? String(dbProd._id) : rawPid || `item_${idx + 1}`,
-        _resolvedDocId: dbProd ? String(dbProd._id) : "",
-        title,
-        brand,
-        variant,
-        color,
-        image,
-        qty,
-        price,
-        mrp,
-        lineTotal,
-        units: [],
-      });
-    }
-
-    const stockCheck = await deductStockForItems(normalizedItems);
-    if (!stockCheck.ok) {
-      return res.status(400).json({
-        ok: false,
-        message: stockCheck.message,
-      });
-    }
-
-    const orderItemsPayload = normalizedItems.map(
-      ({ _resolvedDocId, ...rest }) => rest
-    );
-
-    const computedItemsCount = orderItemsPayload.reduce(
-      (sum, it) => sum + it.qty,
-      0
-    );
-    const subtotal = orderItemsPayload.reduce(
-      (sum, it) => sum + it.lineTotal,
-      0
-    );
-    const mrpTotal = orderItemsPayload.reduce(
-      (sum, it) => sum + it.mrp * it.qty,
-      0
-    );
-
-    const fulfillmentMode =
-      body.fulfillmentMode === "delivery" ? "delivery" : "pickup";
-    const cleanPincode =
-      String(body.pincode ?? req.user?.pincode ?? "380021")
-        .replace(/\D/g, "")
-        .slice(0, 6) || "380021";
-
-    const itemDiscount = Math.max(0, mrpTotal - subtotal);
-    const { couponCode, couponDiscount } = computeServerCouponDiscount(
-      body.couponCode,
-      subtotal
-    );
-    const deliveryFee = computeServerDeliveryFee(
-      fulfillmentMode,
-      cleanPincode,
-      subtotal
-    );
-    const totalAmount = Math.max(0, subtotal - couponDiscount + deliveryFee);
-    const totalSavings = itemDiscount + couponDiscount;
-
-    const providedOrderNum = String(body.id || body.orderNumber || "").trim();
-    let orderNumber =
-      providedOrderNum ||
-      `ZD-${Math.floor(100000 + Math.random() * 900000)}`;
-
-    const existingOrder = await Order.findOne({ orderNumber }).lean();
-    if (existingOrder) {
-      orderNumber = `ZD-${Math.floor(100000 + Math.random() * 900000)}-${Date.now()
-        .toString()
-        .slice(-3)}`;
-    }
-
-    const sessionUserId = req.user?._id || req.session?.userId || null;
-
-    const created = await Order.create({
-      orderNumber,
-      user: sessionUserId,
-      customerName: cleanName,
-      customerPhone: cleanPhone,
-      customerEmail: cleanEmail,
-      fulfillmentMode,
-      pickupBranch: String(body.pickupBranch || "").trim(),
-      pickupBranchLabel: String(body.pickupBranchLabel || "").trim(),
-      pickupSlot: String(body.pickupSlot || "").trim(),
-      pincode: cleanPincode,
-      deliveryPlace: String(body.deliveryPlace || "").trim(),
-      deliveryZone: String(body.deliveryZone || "").trim(),
-      estimatedDelivery: String(body.estimatedDelivery || "").trim(),
-      address: cleanAddress,
-      orderNote: String(body.orderNote || "").trim(),
-      paymentMethod: String(
-        body.paymentMethod || "UPI (GPay / PhonePe / Paytm)"
-      ).trim(),
-      upiId: String(body.upiId || "").trim(),
-      items: orderItemsPayload,
-      totalItems: computedItemsCount,
-      mrpTotal,
-      itemDiscount,
-      subtotal,
-      couponCode,
-      couponDiscount,
-      totalSavings,
-      deliveryFee,
-      totalAmount,
-      status: "Confirmed",
-      trackingNumber:
-        fulfillmentMode === "pickup"
-          ? ""
-          : String(body.trackingNumber || body.trackingNo || "").trim(),
-      courierPartner:
-        fulfillmentMode === "pickup"
-          ? ""
-          : String(
-              body.courierPartner || body.courierName || body.courier || ""
-            ).trim(),
-      shippedAt: null,
-      deliveredAt: null,
-      cancelledAt: null,
-      invoiceSentAt: null,
+    const saved = await persistOrderWithStockAndEmail({
+      body,
+      pricing,
+      paymentMethod,
+      paymentStatus: "Pending",
     });
 
-    if (cleanEmail) {
-      try {
-        await sendOrderPlacedEmail(created);
-      } catch (mailErr) {
-        console.error("Order placed email failed:", mailErr);
-      }
+    if (!saved.ok) {
+      return res.status(saved.status || 400).json({
+        ok: false,
+        message: saved.message,
+      });
     }
 
     return res.status(201).json({
       ok: true,
       message: "Order placed successfully",
-      order: formatOrderResponse(created),
+      order: saved.order,
     });
   } catch (error) {
     return res.status(500).json({
       ok: false,
-      message: error.message || "Order create karne mein problem aayi",
+      message: error.message || "Failed to create order",
     });
   }
 };
@@ -917,7 +1174,7 @@ export const getMyOrders = async (req, res) => {
   } catch (error) {
     return res.status(500).json({
       ok: false,
-      message: error.message || "Orders fetch karne mein problem aayi",
+      message: error.message || "Failed to fetch orders",
     });
   }
 };
@@ -933,7 +1190,7 @@ export const getAllOrders = async (req, res) => {
   } catch (error) {
     return res.status(500).json({
       ok: false,
-      message: error.message || "All orders fetch karne mein problem aayi",
+      message: error.message || "Failed to fetch all orders",
     });
   }
 };
@@ -968,7 +1225,7 @@ export const updateOrderStatus = async (req, res) => {
     if (!order) {
       return res.status(404).json({
         ok: false,
-        message: `Order nahi mila (${orderIdParam})`,
+        message: `Order not found (${orderIdParam})`,
       });
     }
 
@@ -988,7 +1245,7 @@ export const updateOrderStatus = async (req, res) => {
     if (!isAdmin && !isOwner) {
       return res.status(403).json({
         ok: false,
-        message: "Aapko is order ka status change karne ki permission nahi hai",
+        message: "You are not authorized to update this order's status",
       });
     }
 
@@ -1001,21 +1258,21 @@ export const updateOrderStatus = async (req, res) => {
     if (wasAlreadyCancelled && nextStatusLower !== "cancelled") {
       return res.status(400).json({
         ok: false,
-        message: "Cancelled order ka status dubara change nahi ho sakta",
+        message: "Cannot update the status of a cancelled order",
       });
     }
 
     if (wasAlreadyDelivered && nextStatusLower !== "delivered") {
       return res.status(400).json({
         ok: false,
-        message: "Delivered order ka status change nahi ho sakta",
+        message: "Cannot update the status of a delivered order",
       });
     }
 
     if (!isAdmin && status !== "Cancelled") {
       return res.status(403).json({
         ok: false,
-        message: "Customer sirf order cancel kar sakta hai",
+        message: "Customers can only cancel an order",
       });
     }
 
@@ -1023,7 +1280,7 @@ export const updateOrderStatus = async (req, res) => {
       if (NON_CANCELLABLE_FOR_CUSTOMER.has(prevStatusLower)) {
         return res.status(400).json({
           ok: false,
-          message: `Order "${order.status}" ho chuka hai, ab cancel nahi kiya ja sakta.`,
+          message: `Order is already "${order.status}" and cannot be cancelled.`,
         });
       }
     }
@@ -1044,7 +1301,7 @@ export const updateOrderStatus = async (req, res) => {
     ) {
       return res.status(400).json({
         ok: false,
-        message: "Out for Delivery ke liye tracking number zaroori hai",
+        message: "Tracking number is required for Out for Delivery status",
       });
     }
 
@@ -1054,11 +1311,11 @@ export const updateOrderStatus = async (req, res) => {
     if (!isAdmin && status === "Cancelled" && !cleanReason) {
       return res.status(400).json({
         ok: false,
-        message: "Order cancel karne ke liye reason zaroori hai",
+        message: "Cancellation reason is required to cancel an order",
       });
     }
 
-    // Shipped ke waqt har item ke units (IMEI 1, IMEI 2, Serial No) save karo
+    // Save device unit details (IMEI 1, IMEI 2, Serial No) when marking order as Shipped
     if (isAdmin && status === "Shipped" && Array.isArray(order.items)) {
       const reqItemsMap = new Map();
       if (Array.isArray(incomingItems)) {
@@ -1172,7 +1429,7 @@ export const updateOrderStatus = async (req, res) => {
     console.error("updateOrderStatus error:", error);
     return res.status(500).json({
       ok: false,
-      message: error.message || "Order status update nahi ho paya",
+      message: error.message || "Failed to update order status",
     });
   }
 };
