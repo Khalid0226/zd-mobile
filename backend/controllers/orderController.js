@@ -5,6 +5,7 @@ import Order from "../models/Order.js";
 import Product from "../models/Product.js";
 import {
   sendInvoiceEmail,
+  sendOrderCancelledEmail,
   sendOrderPlacedEmail,
 } from "../utils/sendInvoiceEmail.js";
 
@@ -36,6 +37,8 @@ const ALLOWED_ORDER_STATUSES = [
   "Delivered",
   "Cancelled",
 ];
+
+const ALLOWED_PAYMENT_STATUSES = ["Pending", "Paid", "Failed", "Refunded"];
 
 const NON_CANCELLABLE_FOR_CUSTOMER = new Set([
   "shipped",
@@ -676,7 +679,8 @@ const buildValidatedOrderPayload = async (body = {}, user = null, session = null
     return {
       ok: false,
       status: 400,
-      message: "Customer name, phone number, and delivery/pickup address are required.",
+      message:
+        "Customer name, phone number, and delivery/pickup address are required.",
     };
   }
 
@@ -1200,6 +1204,7 @@ export const updateOrderStatus = async (req, res) => {
   try {
     const {
       status,
+      paymentStatus: incomingPaymentStatus,
       cancelReason,
       trackingNumber,
       trackingNo,
@@ -1213,6 +1218,18 @@ export const updateOrderStatus = async (req, res) => {
       return res.status(400).json({
         ok: false,
         message: "Invalid order status",
+      });
+    }
+
+    if (
+      incomingPaymentStatus !== undefined &&
+      incomingPaymentStatus !== null &&
+      String(incomingPaymentStatus).trim() !== "" &&
+      !ALLOWED_PAYMENT_STATUSES.includes(incomingPaymentStatus)
+    ) {
+      return res.status(400).json({
+        ok: false,
+        message: "Invalid payment status",
       });
     }
 
@@ -1365,6 +1382,10 @@ export const updateOrderStatus = async (req, res) => {
 
     order.status = status;
 
+    if (isAdmin && incomingPaymentStatus) {
+      order.paymentStatus = incomingPaymentStatus;
+    }
+
     if (isPickupOrder) {
       order.trackingNumber = "";
       order.courierPartner = "";
@@ -1402,8 +1423,25 @@ export const updateOrderStatus = async (req, res) => {
 
     let updatedOrder = await order.save();
 
+    let cancellationEmailResult = null;
+    if (
+      !wasAlreadyCancelled &&
+      status === "Cancelled" &&
+      updatedOrder.customerEmail
+    ) {
+      try {
+        cancellationEmailResult = await sendOrderCancelledEmail(updatedOrder);
+      } catch (mailErr) {
+        console.error("sendOrderCancelledEmail failed:", mailErr);
+        cancellationEmailResult = {
+          sent: false,
+          error: mailErr?.message || "Cancellation email send failed",
+        };
+      }
+    }
+
     let invoiceEmailResult = null;
-    if (status === "Delivered") {
+    if (status === "Delivered" && !updatedOrder.invoiceSentAt) {
       try {
         invoiceEmailResult = await sendInvoiceEmail(updatedOrder);
         if (invoiceEmailResult?.sent) {
@@ -1424,6 +1462,7 @@ export const updateOrderStatus = async (req, res) => {
       message: "Order status updated",
       order: formatOrderResponse(updatedOrder),
       invoiceEmail: invoiceEmailResult,
+      cancellationEmail: cancellationEmailResult,
     });
   } catch (error) {
     console.error("updateOrderStatus error:", error);
