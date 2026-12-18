@@ -37,16 +37,16 @@ const SELLER = {
 };
 
 const TERMS = [
-  "All service and support to be provided by Authorized Apple store.",
-  "All devices come with mentioned warranty, which covers hardware malfunction and issues.",
-  'Battery health is covered under warranty only in case of "Mandatory Service Required" message.',
-  "Older variants which got discontinued comes with minor modifications from company itself, so ZD MOBILE is not liable for those things.",
-  "Android comes with no warranty. Android phones comes with some services provider's logo, as they have coloration with companies for free 1-year network.",
-  "All our devices are global products. So android has no warranty & if eligible apple product has available mentioned warranty.",
-  "All Devices Are Pre-Owned. All devices are activated. No warranty on physical & water damage.",
-  "Once the Invoice is generated, the product is non-refundable & non-returnable. If under any condition Return eligible after purchase 15 to 20% amount will be deducted.",
-  "Any dispute related to purchase or sale shall be subject to Ahmedabad Jurisdiction only.",
-  "If Apple warranty is available on device then ZD MOBILE is not responsible for it.",
+  "All service and support must be provided by an Authorized Apple Store.",
+  "All devices include the stated warranty covering hardware malfunctions and defects.",
+  'Battery health is covered under warranty only if a "Mandatory Service Required" alert appears.',
+  "Discontinued variants may have minor factory modifications; ZD MOBILE is not liable for them.",
+  "Android devices carry no warranty. Some units may display a carrier logo due to network collaborations.",
+  "All devices are global units. Android phones have no warranty; eligible Apple devices carry their stated warranty if applicable.",
+  "All devices are pre-owned and activated. No warranty covers physical or water damage.",
+  "Once the invoice is generated, items are non-refundable and non-returnable. If a return is permitted under any exception, 15% to 20% will be deducted.",
+  "Any dispute related to purchase or sale is subject to Ahmedabad jurisdiction only.",
+  "Where Apple warranty applies, ZD MOBILE is not responsible for warranty fulfillment.",
 ];
 
 // ---------------------------------------------------------------
@@ -69,6 +69,30 @@ const fmtAmount = (num = 0) =>
 
 const formatINR = (num = 0) => `₹${fmtAmount(num)}`;
 const formatPdfMoney = (num = 0) => `Rs. ${fmtAmount(num)}`;
+
+const formatPaymentMode = (order = {}) => {
+  const rawMethod = String(order.paymentMethod || "").trim();
+  const status = String(order.paymentStatus || "").trim().toLowerCase();
+  const normalized = rawMethod.toLowerCase();
+
+  if (!rawMethod) return "-";
+
+  let label = rawMethod;
+  if (normalized.includes("razorpay")) {
+    label = "Razorpay (Online)";
+  } else if (normalized.includes("upi")) {
+    label = rawMethod;
+  } else if (normalized === "cod" || normalized.includes("cash")) {
+    label = "Cash on Delivery";
+  } else if (normalized.includes("pickup") || normalized.includes("store")) {
+    label = "Store Pickup";
+  }
+
+  if (status === "paid") return `${label} - Paid`;
+  if (status === "failed") return `${label} - Failed`;
+  if (status === "refunded") return `${label} - Refunded`;
+  return label;
+};
 
 const formatInvoiceDate = (d) => {
   const date = d ? new Date(d) : new Date();
@@ -270,7 +294,9 @@ const parseJpegDimensions = (buf) => {
 };
 
 const getLogoJpegBuffer = () => {
-  const cleanB64 = String(ZD_LOGO_JPEG_BASE64 || "").replace(/\s+/g, "");
+  const rawB64 =
+    typeof ZD_LOGO_JPEG_BASE64 === "string" ? ZD_LOGO_JPEG_BASE64 : "";
+  const cleanB64 = rawB64.replace(/\s+/g, "");
   if (!cleanB64) return null;
   try {
     const buf = Buffer.from(cleanB64, "base64");
@@ -379,6 +405,7 @@ const buildInvoicePdfBase64 = (order, meta) => {
   partyBlock(SELLER_B, "Consignee (Ship to)");
   partyBlock(CONSIGNEE_B, "Buyer (Bill to)");
 
+  const paymentLabel = formatPaymentMode(order);
   const rowH = (BUYER_B - TOP) / 6;
   const rightCells = [
     [
@@ -387,7 +414,7 @@ const buildInvoicePdfBase64 = (order, meta) => {
     ],
     [
       ["Delivery Note", ""],
-      ["Mode/Terms of Payment", order.paymentMethod || ""],
+      ["Mode/Terms of Payment", paymentLabel === "-" ? "" : paymentLabel],
     ],
     [
       ["Buyer's Order No.", ""],
@@ -690,6 +717,7 @@ const buildInvoicePdfBase64 = (order, meta) => {
 const buildInvoiceHtml = (order, meta) => {
   const rows = buildItemRows(meta.items);
   const b = "border:1px solid #000;";
+  const paymentLabel = formatPaymentMode(order);
 
   const sellerLogoHtml = SELLER.logoUrl
     ? `<img src="${escapeHtml(SELLER.logoUrl)}" alt="${escapeHtml(SELLER.name)}" style="max-height:46px;max-width:120px;object-fit:contain;display:block;margin-bottom:6px;" />`
@@ -750,7 +778,7 @@ const buildInvoiceHtml = (order, meta) => {
 
   return `
   <div style="font-family:Arial,sans-serif;max-width:760px;margin:0 auto;color:#000;font-size:12px;">
-    <p style="margin:0 0 12px;font-size:14px;">Namaste <strong>${escapeHtml(order.customerName || "Customer")}</strong>, aapka order deliver ho chuka hai. Aapka Tax Invoice niche diya gaya hai (PDF copy bhi attach hai).</p>
+    <p style="margin:0 0 12px;font-size:14px;">Hello <strong>${escapeHtml(order.customerName || "Customer")}</strong>, your order has been delivered. Your Tax Invoice is below (a PDF copy is attached).</p>
 
     <div style="text-align:center;font-weight:700;font-size:16px;">Tax Invoice</div>
     <div style="text-align:center;font-size:11px;margin-bottom:4px;">Customer Copy</div>
@@ -768,7 +796,7 @@ const buildInvoiceHtml = (order, meta) => {
         ${metaCell("Dated", meta.invoiceDate)}
       </tr>
       <tr>
-        ${metaCell("Mode/Terms of Payment", order.paymentMethod || "")}
+        ${metaCell("Mode/Terms of Payment", paymentLabel === "-" ? "" : paymentLabel)}
         ${metaCell("Delivery Note", "")}
       </tr>
       <tr>
@@ -871,7 +899,7 @@ const parseSender = (rawFrom = "") => {
   };
 };
 
-// 1) Order Delivered Invoice Mail (existing logic unchanged)
+// 1) Order Delivered Invoice Mail
 export const sendInvoiceEmail = async (orderDoc) => {
   const order = orderDoc?.toObject ? orderDoc.toObject() : orderDoc || {};
   const toEmail = String(order.customerEmail || "").trim().toLowerCase();
@@ -882,7 +910,7 @@ export const sendInvoiceEmail = async (orderDoc) => {
 
   const apiKey = String(process.env.BREVO_API_KEY || "").trim();
   if (!apiKey) {
-    throw new Error("BREVO_API_KEY missing hai");
+    throw new Error("BREVO_API_KEY is missing");
   }
 
   const sender = parseSender(process.env.MAIL_FROM);
@@ -939,7 +967,7 @@ export const sendInvoiceEmail = async (orderDoc) => {
   return { sent: true };
 };
 
-// 2) Order Placed Confirmation Mail (separate function)
+// 2) Order Placed Confirmation Mail
 export const sendOrderPlacedEmail = async (orderDoc) => {
   const order = orderDoc?.toObject ? orderDoc.toObject() : orderDoc || {};
   const toEmail = String(order.customerEmail || "").trim().toLowerCase();
@@ -950,13 +978,14 @@ export const sendOrderPlacedEmail = async (orderDoc) => {
 
   const apiKey = String(process.env.BREVO_API_KEY || "").trim();
   if (!apiKey) {
-    throw new Error("BREVO_API_KEY missing hai");
+    throw new Error("BREVO_API_KEY is missing");
   }
 
   const sender = parseSender(process.env.MAIL_FROM);
   const items = Array.isArray(order.items) ? order.items : [];
   const orderNum = String(order.orderNumber || order._id || "").trim();
   const grandTotal = Number(order.totalAmount || 0);
+  const paymentMode = formatPaymentMode(order);
 
   const itemsListHtml = items
     .map((it) => {
@@ -983,11 +1012,11 @@ export const sendOrderPlacedEmail = async (orderDoc) => {
   const htmlContent = `
     <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#111827;font-size:13px;">
       <h2 style="margin:0 0 8px;color:#111827;">Order Placed Successfully</h2>
-      <p style="margin:0 0 14px;">Namaste <strong>${escapeHtml(order.customerName || "Customer")}</strong>, aapka order <strong>#${escapeHtml(orderNum)}</strong> successfully place ho gaya hai.</p>
+      <p style="margin:0 0 14px;">Hello <strong>${escapeHtml(order.customerName || "Customer")}</strong>, your order <strong>#${escapeHtml(orderNum)}</strong> has been placed successfully.</p>
 
       <div style="background:#f9fafb;border:1px solid #e5e7eb;padding:10px 12px;margin-bottom:14px;">
         <div><strong>Order ID:</strong> ${escapeHtml(orderNum)}</div>
-        <div><strong>Payment Mode:</strong> ${escapeHtml(order.paymentMethod || "-")}</div>
+        <div><strong>Payment Mode:</strong> ${escapeHtml(paymentMode)}</div>
         <div><strong>Address / Store:</strong> ${escapeHtml(order.address || "-")}</div>
       </div>
 
@@ -1008,7 +1037,7 @@ export const sendOrderPlacedEmail = async (orderDoc) => {
         </tbody>
       </table>
 
-      <p style="margin:0;color:#4b5563;font-size:12px;">Order deliver hone par aapko Tax Invoice email bhi bhej diya jayega. Dhanyavaad — <strong>${escapeHtml(SELLER.name)}</strong>.</p>
+      <p style="margin:0;color:#4b5563;font-size:12px;">Once your order is delivered, we will send your Tax Invoice by email. Thank you — <strong>${escapeHtml(SELLER.name)}</strong>.</p>
     </div>`;
 
   const res = await fetch("https://api.brevo.com/v3/smtp/email", {
