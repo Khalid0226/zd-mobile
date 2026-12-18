@@ -40,16 +40,16 @@ const SELLER_INFO = {
 };
 
 const INVOICE_TERMS = [
-  "All service and support to be provided by Authorized Apple store.",
-  "All devices come with mentioned warranty, which covers hardware malfunction and issues.",
-  'Battery health is covered under warranty only in case of "Mandatory Service Required" message.',
-  "Older variants which got discontinued comes with minor modifications from company itself, so ZD MOBILE is not liable for those things.",
-  "Android comes with no warranty. Android phones comes with some services provider's logo, as they have coloration with companies for free 1-year network.",
-  "All our devices are global products. So android has no warranty & if eligible apple product has available mentioned warranty.",
-  "All Devices Are Pre-Owned. All devices are activated. No warranty on physical & water damage.",
-  "Once the Invoice is generated, the product is non-refundable & non-returnable. If under any condition Return eligible after purchase 15 to 20% amount will be deducted.",
-  "Any dispute related to purchase or sale shall be subject to Ahmedabad Jurisdiction only.",
-  "If Apple warranty is available on device then ZD MOBILE is not responsible for it.",
+  "All service and support must be provided by an Authorized Apple Store.",
+  "All devices include the stated warranty covering hardware malfunctions and defects.",
+  'Battery health is covered under warranty only if a "Mandatory Service Required" alert appears.',
+  "Discontinued variants may have minor factory modifications; ZD MOBILE is not liable for them.",
+  "Android devices carry no warranty. Some units may display a carrier logo due to network collaborations.",
+  "All devices are global units. Android phones have no warranty; eligible Apple devices carry their stated warranty if applicable.",
+  "All devices are pre-owned and activated. No warranty covers physical or water damage.",
+  "Once the invoice is generated, items are non-refundable and non-returnable. If a return is permitted under any exception, 15% to 20% will be deducted.",
+  "Any dispute related to purchase or sale is subject to Ahmedabad jurisdiction only.",
+  "Where Apple warranty applies, ZD MOBILE is not responsible for warranty fulfillment.",
 ];
 
 const CANCEL_REASONS = [
@@ -78,6 +78,62 @@ const NON_CANCELLABLE_STATUSES = new Set([
 const canCustomerCancelOrder = (status) => {
   const normalized = String(status || "").trim().toLowerCase();
   return !NON_CANCELLABLE_STATUSES.has(normalized);
+};
+
+const isOnlinePaidOrder = (order = {}) => {
+  const method = String(order?.paymentMethod || "").trim().toLowerCase();
+  const status = String(order?.paymentStatus || "").trim().toLowerCase();
+  const hasRazorpayIds = Boolean(
+    String(order?.razorpayPaymentId || "").trim() ||
+      String(order?.razorpayOrderId || "").trim()
+  );
+
+  const isCodOrPickup =
+    method.includes("cod") ||
+    method.includes("cash on delivery") ||
+    method.includes("pay on delivery") ||
+    method.includes("store pickup");
+
+  if (isCodOrPickup) return false;
+
+  const isOnlineMethod =
+    method.includes("razorpay") ||
+    method.includes("upi") ||
+    method.includes("card") ||
+    method.includes("netbanking") ||
+    method.includes("online");
+
+  return (
+    hasRazorpayIds ||
+    (isOnlineMethod &&
+      ["paid", "refunded", "pending"].includes(status)) ||
+    status === "paid" ||
+    status === "refunded"
+  );
+};
+
+const formatPaymentMode = (order = {}) => {
+  const rawMethod = String(order?.paymentMethod || "").trim();
+  const status = String(order?.paymentStatus || "").trim().toLowerCase();
+  const normalized = rawMethod.toLowerCase();
+
+  if (!rawMethod) return "-";
+
+  let label = rawMethod;
+  if (normalized.includes("razorpay")) {
+    label = "Razorpay (Online)";
+  } else if (normalized.includes("upi")) {
+    label = rawMethod;
+  } else if (normalized === "cod" || normalized.includes("cash")) {
+    label = "Cash on Delivery";
+  } else if (normalized.includes("pickup") || normalized.includes("store")) {
+    label = "Store Pickup";
+  }
+
+  if (status === "paid") return `${label} - Paid`;
+  if (status === "failed") return `${label} - Failed`;
+  if (status === "refunded") return `${label} - Refunded`;
+  return label;
 };
 
 const ORDER_STATUS_FILTERS = [
@@ -578,7 +634,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
 
     if (!canCustomerCancelOrder(cancelTargetOrder.status)) {
       setReasonError(
-        `Order "${cancelTargetOrder.status}" ho chuka hai, isliye ab cancel nahi ho sakta.`
+        `This order is already "${cancelTargetOrder.status}" and can no longer be cancelled.`
       );
       return;
     }
@@ -589,7 +645,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
         : selectedReason.trim();
 
     if (!finalReason) {
-      setReasonError("Kripya cancellation reason select ya type karein.");
+      setReasonError("Please select or enter a cancellation reason.");
       return;
     }
 
@@ -608,7 +664,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
     if (!canCustomerCancelOrder(order?.status)) {
       setPendingCancelPayload(null);
       setReasonError(
-        `Order "${order.status}" ho chuka hai, isliye ab cancel nahi ho sakta.`
+        `This order is already "${order.status}" and can no longer be cancelled.`
       );
       return;
     }
@@ -656,7 +712,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
       setPendingCancelPayload(null);
       setReasonError(
         err?.response?.data?.message ||
-          "Order status update nahi ho paaya. Dobara try karein."
+          "Unable to update order status. Please try again."
       );
     } finally {
       setSubmittingCancel(false);
@@ -739,8 +795,8 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
             Please Sign In To View Orders
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 leading-relaxed">
-            Apne orders, live delivery/pickup status aur bills dekhne ke liye
-            kripya apne account mein login karein.
+            Please sign in to your account to view your orders, live delivery
+            or pickup status, and invoices.
           </p>
           <div className="flex items-center justify-center gap-3 pt-1">
             <Link
@@ -768,13 +824,11 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
           <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-orange-500 to-orange-600 text-white flex items-center justify-center mx-auto shadow-md">
             <ShoppingBag className="w-8 h-8" />
           </div>
-          <h1 className="text-xl font-black text-gray-900">
-            Abhi Tak Koi Order Nahi Hai
-          </h1>
+          <h1 className="text-xl font-black text-gray-900">No Orders Yet</h1>
           <p className="text-xs sm:text-sm text-gray-500 leading-relaxed">
-            ZD Mobile &amp; Accessories se smartphone, cover ya charger order
-            karo—yahan live status, All-India delivery tracking aur bill
-            details dikhengi.
+            Order a smartphone, case, or charger from ZD Mobile &amp;
+            Accessories to track live status, All-India delivery, and invoices
+            here.
           </p>
           <Link
             to="/shop"
@@ -939,8 +993,8 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
           <div className="bg-white rounded-2xl border border-gray-200 p-10 text-center space-y-2">
             <p className="text-sm font-bold text-gray-800">
               {loading
-                ? "Orders load ho rahe hain..."
-                : "Is search ya filter ke hisab se koi order nahi mila"}
+                ? "Loading your orders..."
+                : "No orders match your current search or filter."}
             </p>
             {!loading && (
               <button
@@ -963,6 +1017,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
               const isDelivered = statusLower === "delivered";
               const isOutForDelivery = statusLower === "out for delivery";
               const canCancel = canCustomerCancelOrder(order.status);
+              const showOnlineRefundNotice = isOnlinePaidOrder(order);
               const activeStepIndex = getActiveStepIndex(order.status);
               const hasTracking = Boolean(order.trackingNumber);
               const isCopied = copiedTrackingId === order.id;
@@ -1031,8 +1086,8 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                         }`}
                         title={
                           isDelivered
-                            ? "View / Print Delivered Order Bill"
-                            : "Bill order Delivered hone ke baad milega"
+                            ? "View / Print Delivered Order Invoice"
+                            : "Invoice will be available once the order is delivered"
                         }
                       >
                         {isDelivered ? (
@@ -1129,7 +1184,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                               </span>
                             ) : (
                               <span className="text-amber-700 font-semibold">
-                                Tracking number update ho raha hai
+                                Tracking number is being updated
                               </span>
                             )}
 
@@ -1306,7 +1361,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
 
                       <div className="flex items-center gap-2">
                         <CreditCard className="w-4 h-4 text-orange-600 shrink-0" />
-                        <span>{order.paymentMethod}</span>
+                        <span>{formatPaymentMode(order)}</span>
                       </div>
 
                       {toSafeNumber(order.couponDiscount, 0) > 0 && (
@@ -1324,12 +1379,30 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                         </p>
                       )}
 
-                      {isCancelled && order.cancelReason && (
-                        <div className="text-[11px] text-red-800 bg-red-50 border border-red-200 rounded-lg p-2.5">
-                          <strong className="block text-[10px] uppercase tracking-wider text-red-600">
-                            Cancellation Reason
-                          </strong>
-                          <span>{order.cancelReason}</span>
+                      {isCancelled && (
+                        <div className="space-y-2">
+                          {order.cancelReason && (
+                            <div className="text-[11px] text-red-800 bg-red-50 border border-red-200 rounded-lg p-2.5">
+                              <strong className="block text-[10px] uppercase tracking-wider text-red-600">
+                                Cancellation Reason
+                              </strong>
+                              <span>{order.cancelReason}</span>
+                            </div>
+                          )}
+
+                          {showOnlineRefundNotice && (
+                            <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                              <strong className="block text-[10px] uppercase tracking-wider text-amber-700">
+                                Online Refund Timeline
+                              </strong>
+                              <span>
+                                {String(order.paymentStatus || "").toLowerCase() ===
+                                "refunded"
+                                  ? "Refund has been initiated via Razorpay and is typically credited within 5–7 working days."
+                                  : "For cancelled online payments, refunds (once initiated) typically take 5–7 working days to credit to your original payment method."}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -1351,8 +1424,8 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                           </button>
                           {!canCancel && (
                             <p className="text-[11px] text-gray-500 text-center">
-                              Order {order.status} ho chuka hai, ab cancel nahi
-                              ho sakta.
+                              This order is {order.status} and can no longer be
+                              cancelled.
                             </p>
                           )}
                         </div>
@@ -1455,7 +1528,9 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       <td className="border border-black px-2 py-1 align-top text-[11px]">
                         Mode/Terms of Payment
                         <div className="text-[13px] font-bold">
-                          {invoiceOrder.paymentMethod || ""}
+                          {formatPaymentMode(invoiceOrder) === "-"
+                            ? ""
+                            : formatPaymentMode(invoiceOrder)}
                         </div>
                       </td>
                       <td className="border border-black px-2 py-1 align-top text-[11px]">
@@ -1752,7 +1827,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                   Cancel Order #{cancelTargetOrder.id}
                 </h2>
                 <p className="text-[11px] text-slate-300 mt-0.5">
-                  Kripya order cancel karne ka ek reason chunein
+                  Please select a reason for cancelling this order
                 </p>
               </div>
               <button
@@ -1767,6 +1842,19 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
             </div>
 
             <div className="p-4 sm:p-5 overflow-y-auto space-y-2.5 flex-1">
+              {isOnlinePaidOrder(cancelTargetOrder) && (
+                <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                  <strong className="block text-[10px] uppercase tracking-wider text-amber-700">
+                    Online Payment Refund Info
+                  </strong>
+                  <span>
+                    If paid online, any refund initiated will typically be
+                    credited to your original payment source within 5–7 working
+                    days.
+                  </span>
+                </div>
+              )}
+
               <div className="space-y-2">
                 {CANCEL_REASONS.map((reason) => {
                   const active = selectedReason === reason;
@@ -1802,7 +1890,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                     htmlFor="custom-cancel-reason"
                     className="block text-xs font-bold text-gray-800"
                   >
-                    Apna reason likhein
+                    Enter your reason
                   </label>
                   <textarea
                     id="custom-cancel-reason"
@@ -1813,7 +1901,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       setCustomReason(e.target.value);
                       setReasonError("");
                     }}
-                    placeholder="Jaise: Ghar par koi receive karne ke liye nahi hoga / model change karna hai..."
+                    placeholder="For example: No one will be available to receive the parcel, or I want to change the model..."
                     className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs sm:text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
                   />
                 </div>
@@ -1862,7 +1950,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 shrink-0" />
                 <h3 className="text-sm sm:text-base font-black">
-                  Confirm Status Change
+                  Confirm Cancellation
                 </h3>
               </div>
               <button
@@ -1878,15 +1966,15 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
 
             <div className="p-5 space-y-3 text-xs sm:text-sm text-gray-700">
               <p>
-                Kya aap waqai{" "}
+                Are you sure you want to mark{" "}
                 <strong className="text-gray-900">
                   Order #{pendingCancelPayload.order.id}
                 </strong>{" "}
-                ka status{" "}
+                as{" "}
                 <strong className="text-red-600">
                   {pendingCancelPayload.newStatus}
-                </strong>{" "}
-                karna chahte hain?
+                </strong>
+                ?
               </p>
 
               <div className="rounded-xl bg-gray-50 border border-gray-200 p-3 text-xs">
@@ -1897,6 +1985,13 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                   {pendingCancelPayload.reason}
                 </span>
               </div>
+
+              {isOnlinePaidOrder(pendingCancelPayload.order) && (
+                <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5">
+                  Online payment refunds (once initiated via Razorpay) typically
+                  take 5–7 working days to reflect in your account.
+                </p>
+              )}
             </div>
 
             <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2.5">
