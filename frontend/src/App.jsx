@@ -112,11 +112,7 @@ const ProtectedRoute = ({ user, checkingAuth, allowedRoles, children }) => {
   return children;
 };
 
-const CustomerRoute = ({ user, checkingAuth, children }) => {
-  if (checkingAuth && !user) {
-    return <SessionLoadingScreen />;
-  }
-
+const CustomerRoute = ({ user, children }) => {
   const role = String(user?.role || "").toLowerCase();
   if (role === "admin") {
     return <Navigate to="/admin" replace />;
@@ -367,7 +363,7 @@ const AppContent = () => {
           <Route
             path="/"
             element={
-              <CustomerRoute user={user} checkingAuth={checkingAuth}>
+              <CustomerRoute user={user}>
                 <Home onAddToCart={handleAddToCart} />
               </CustomerRoute>
             }
@@ -375,7 +371,7 @@ const AppContent = () => {
           <Route
             path="/shop"
             element={
-              <CustomerRoute user={user} checkingAuth={checkingAuth}>
+              <CustomerRoute user={user}>
                 <Shop onAddToCart={handleAddToCart} />
               </CustomerRoute>
             }
@@ -383,7 +379,7 @@ const AppContent = () => {
           <Route
             path="/product/:id"
             element={
-              <CustomerRoute user={user} checkingAuth={checkingAuth}>
+              <CustomerRoute user={user}>
                 <ProductDetail onAddToCart={handleAddToCart} />
               </CustomerRoute>
             }
@@ -391,7 +387,7 @@ const AppContent = () => {
           <Route
             path="/cart"
             element={
-              <CustomerRoute user={user} checkingAuth={checkingAuth}>
+              <CustomerRoute user={user}>
                 <Cart
                   cart={cart}
                   user={user}
@@ -407,14 +403,18 @@ const AppContent = () => {
           <Route
             path="/orders"
             element={
-              <CustomerRoute user={user} checkingAuth={checkingAuth}>
+              <ProtectedRoute
+                user={user}
+                checkingAuth={checkingAuth}
+                allowedRoles={["customer"]}
+              >
                 <Orders
                   orders={orders}
                   user={user}
                   onReorder={handleReorder}
                   onRefreshOrders={syncMyOrders}
                 />
-              </CustomerRoute>
+              </ProtectedRoute>
             }
           />
           <Route
