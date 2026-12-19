@@ -18,10 +18,15 @@ if (hasCloudinaryConfig) {
 export const isCloudinaryConfigured = () => hasCloudinaryConfig;
 
 /**
- * - If value is a base64 image and Cloudinary is configured, uploads it and returns secure_url.
- * - If already an http(s) URL or Cloudinary is not configured, returns original value as-is.
+ * If value is a base64 image and Cloudinary is configured, uploads it and returns secure_url.
+ * Deduplicates identical data URIs within the same request when uploadCache (Map) is provided.
+ * If already an http(s) URL or Cloudinary is not configured, returns original value as-is.
  */
-export const resolveMediaUrl = async (rawValue = "", folder = "zd-mobile/products") => {
+export const resolveMediaUrl = async (
+  rawValue = "",
+  folder = "zd-mobile/products",
+  uploadCache = null
+) => {
   const val = String(rawValue || "").trim();
   if (!val) return "";
 
@@ -29,17 +34,29 @@ export const resolveMediaUrl = async (rawValue = "", folder = "zd-mobile/product
     return val;
   }
 
-  const isBase64Image = /^data:image\/(png|jpe?g|webp|gif|avif|heic|heif);base64,/i.test(
-    val
-  );
+  const isBase64Image =
+    /^data:image\/(png|jpe?g|webp|gif|avif|heic|heif);base64,/i.test(val);
   if (!isBase64Image || !hasCloudinaryConfig) {
     return val;
   }
 
-  const uploadResult = await cloudinary.uploader.upload(val, {
-    folder,
-    resource_type: "image",
-  });
+  const cacheKey = `${folder}::${val}`;
+  if (uploadCache?.has(cacheKey)) {
+    return uploadCache.get(cacheKey);
+  }
 
-  return uploadResult?.secure_url || val;
+  const uploadPromise = cloudinary.uploader
+    .upload(val, {
+      folder,
+      resource_type: "image",
+      unique_filename: true,
+      overwrite: false,
+    })
+    .then((uploadResult) => uploadResult?.secure_url || val);
+
+  if (uploadCache) {
+    uploadCache.set(cacheKey, uploadPromise);
+  }
+
+  return uploadPromise;
 };

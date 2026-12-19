@@ -159,15 +159,13 @@ const normalizeColorOptions = (
 
 const hydrateProductMediaWithCloudinary = async (payload = {}) => {
   const folder = "zd-mobile/products";
+  const uploadCache = new Map();
+  const upload = (val) => resolveMediaUrl(val, folder, uploadCache);
 
-  const resolvedPrimary = payload.image
-    ? await resolveMediaUrl(payload.image, folder)
-    : "";
+  const resolvedPrimary = payload.image ? await upload(payload.image) : "";
 
   const resolvedGallery = Array.isArray(payload.images)
-    ? await Promise.all(
-        payload.images.map((img) => resolveMediaUrl(img, folder))
-      )
+    ? await Promise.all(payload.images.map((img) => upload(img)))
     : [];
 
   const cleanGallery = Array.from(
@@ -177,16 +175,12 @@ const hydrateProductMediaWithCloudinary = async (payload = {}) => {
   const resolvedColorOptions = Array.isArray(payload.colorOptions)
     ? await Promise.all(
         payload.colorOptions.map(async (col) => {
-          const colImg = col.image
-            ? await resolveMediaUrl(col.image, folder)
-            : "";
+          const colImg = col.image ? await upload(col.image) : "";
           const ramRomOptions = Array.isArray(col.ramRomOptions)
             ? await Promise.all(
                 col.ramRomOptions.map(async (opt) => ({
                   ...opt,
-                  image: opt.image
-                    ? await resolveMediaUrl(opt.image, folder)
-                    : colImg,
+                  image: opt.image ? await upload(opt.image) : colImg,
                 }))
               )
             : [];
@@ -204,7 +198,7 @@ const hydrateProductMediaWithCloudinary = async (payload = {}) => {
   const rawColorImgEntries = Object.entries(payload.colorImages || {});
   for (const [colorName, imgVal] of rawColorImgEntries) {
     if (imgVal) {
-      resolvedColorImages[colorName] = await resolveMediaUrl(imgVal, folder);
+      resolvedColorImages[colorName] = await upload(imgVal);
     }
   }
   resolvedColorOptions.forEach((col) => {
