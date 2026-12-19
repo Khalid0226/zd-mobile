@@ -61,6 +61,19 @@ const parseStrictInt = (val, fallback = 0) => {
   return Number.isFinite(num) ? Math.max(0, Math.floor(num)) : fallback;
 };
 
+const hydrateDescriptionLines = (rawDesc = "") => {
+  const lines = String(rawDesc || "")
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[•\-*]\s*/, "").trimEnd());
+  return lines.length ? lines : [""];
+};
+
+const serializeDescriptionLines = (lines = []) =>
+  (Array.isArray(lines) ? lines : [])
+    .map((line) => String(line || "").trim())
+    .filter(Boolean)
+    .join("\n");
+
 const buildUniqueColorList = (
   primaryColor = "",
   colorsText = "",
@@ -112,6 +125,7 @@ const initialFormState = {
   warranty: "Brand / Store Warranty Applicable",
   inTheBox: "1 Main Unit, Accessories & GST Invoice",
   description: "",
+  descriptionLines: [""],
   highlightsText: "",
   variants: [createEmptyVariant("10")],
   images: [...emptyImages],
@@ -283,6 +297,7 @@ const mapProductToFormState = (found) => {
   const existingMrp = Number(found.mrp ?? found.originalPrice ?? "") || "";
   const existingStock = parseStrictInt(found.stock, 10);
   const colorImagesMap = normalizeColorImages(found.colorImages);
+  const rawDescription = found.description || found.desc || "";
 
   const colorsFromOptions = Array.isArray(found.colorOptions)
     ? found.colorOptions
@@ -347,7 +362,8 @@ const mapProductToFormState = (found) => {
       "",
     warranty: found.warranty || "Brand / Store Warranty Applicable",
     inTheBox: found.inTheBox || "1 Main Unit, Accessories & GST Invoice",
-    description: found.description || found.desc || "",
+    description: rawDescription,
+    descriptionLines: hydrateDescriptionLines(rawDescription),
     highlightsText: Array.isArray(found.highlights)
       ? found.highlights.join("\n")
       : Array.isArray(found.features)
@@ -437,6 +453,7 @@ const AddProduct = () => {
       ? mapProductToFormState(initialEditProduct)
       : {
           ...initialFormState,
+          descriptionLines: [""],
           colorOptions: [],
           variants: [createEmptyVariant("10")],
           images: [...emptyImages],
@@ -452,6 +469,7 @@ const AddProduct = () => {
       setLoadingProduct(false);
       setFormData({
         ...initialFormState,
+        descriptionLines: [""],
         colorOptions: [],
         variants: [createEmptyVariant("10")],
         images: [...emptyImages],
@@ -607,6 +625,58 @@ const AddProduct = () => {
     }
 
     setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleDescriptionLineChange = (idx, value) => {
+    if (errorMsg) setErrorMsg("");
+    setFormData((prev) => {
+      const currentLines = Array.isArray(prev.descriptionLines)
+        ? [...prev.descriptionLines]
+        : hydrateDescriptionLines(prev.description);
+      currentLines[idx] = value;
+      return {
+        ...prev,
+        descriptionLines: currentLines,
+        description: serializeDescriptionLines(currentLines),
+      };
+    });
+  };
+
+  const handleAddDescriptionLine = (afterIdx = null) => {
+    if (errorMsg) setErrorMsg("");
+    setFormData((prev) => {
+      const currentLines = Array.isArray(prev.descriptionLines)
+        ? [...prev.descriptionLines]
+        : hydrateDescriptionLines(prev.description);
+      const insertAt =
+        typeof afterIdx === "number" && afterIdx >= 0
+          ? afterIdx + 1
+          : currentLines.length;
+      currentLines.splice(insertAt, 0, "");
+      return {
+        ...prev,
+        descriptionLines: currentLines,
+        description: serializeDescriptionLines(currentLines),
+      };
+    });
+  };
+
+  const handleRemoveDescriptionLine = (idx) => {
+    if (errorMsg) setErrorMsg("");
+    setFormData((prev) => {
+      const currentLines = Array.isArray(prev.descriptionLines)
+        ? [...prev.descriptionLines]
+        : hydrateDescriptionLines(prev.description);
+      const nextLines =
+        currentLines.length <= 1
+          ? [""]
+          : currentLines.filter((_, i) => i !== idx);
+      return {
+        ...prev,
+        descriptionLines: nextLines,
+        description: serializeDescriptionLines(nextLines),
+      };
+    });
   };
 
   const handleRemoveColorOption = (colorName) => {
@@ -941,6 +1011,11 @@ const AddProduct = () => {
     const camera = formData.camera.trim();
     const displayPixel = formData.displayPixel.trim();
 
+    const descriptionLines = Array.isArray(formData.descriptionLines)
+      ? formData.descriptionLines
+      : hydrateDescriptionLines(formData.description);
+    const serializedDescription = serializeDescriptionLines(descriptionLines);
+
     const highlights = formData.highlightsText
       .split(/\n+/)
       .map((line) => line.trim())
@@ -1005,7 +1080,7 @@ const AddProduct = () => {
       warranty: formData.warranty.trim() || "Brand / Store Warranty Applicable",
       inTheBox:
         formData.inTheBox.trim() || "1 Main Unit, Accessories & GST Invoice",
-      description: formData.description.trim(),
+      description: serializedDescription,
       highlights,
       specs,
     };
@@ -1078,6 +1153,14 @@ const AddProduct = () => {
       </div>
     );
   }
+
+  const activeDescriptionLines = Array.isArray(formData.descriptionLines)
+    ? formData.descriptionLines
+    : hydrateDescriptionLines(formData.description);
+
+  const nonEmptyDescriptionLines = activeDescriptionLines
+    .map((line) => String(line || "").trim())
+    .filter(Boolean);
 
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
@@ -1881,22 +1964,83 @@ const AddProduct = () => {
                 4. Description &amp; Key Highlights
               </h2>
               <p className="text-xs text-gray-400">
-                Overview text aur bullet points jo product page par dikhenge
+                Overview points (bold &amp; line-by-line) aur key highlights jo product page par dikhenge
               </p>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-gray-700 mb-1.5">
-                Product Description
-              </label>
-              <textarea
-                name="description"
-                rows={3}
-                value={formData.description}
-                onChange={handleChange}
-                placeholder="Product ke features, performance, aur store details likhein..."
-                className="w-full border border-gray-300 rounded-xl px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition"
-              />
+            <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="block text-xs font-black text-gray-800">
+                    Product Description{" "}
+                    <span className="text-gray-400 font-medium">
+                      (Har line ek bold bullet point banegi)
+                    </span>
+                  </label>
+                  <p className="text-[11px] text-gray-500">
+                    Enter dabane par naya point banega; har line bold me save hogi
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleAddDescriptionLine()}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-orange-600 hover:text-orange-700 bg-orange-50 hover:bg-orange-100 border border-orange-200 px-3 py-1.5 rounded-lg transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Point
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {activeDescriptionLines.map((line, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center gap-2.5 bg-white p-2 rounded-xl border border-gray-200"
+                  >
+                    <span className="w-6 h-6 rounded-full bg-orange-50 border border-orange-200 text-orange-600 text-xs font-black flex items-center justify-center shrink-0">
+                      &bull;
+                    </span>
+                    <input
+                      type="text"
+                      value={line}
+                      onChange={(e) =>
+                        handleDescriptionLineChange(idx, e.target.value)
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddDescriptionLine(idx);
+                        }
+                      }}
+                      placeholder={`Point ${idx + 1}: e.g. Flagship AMOLED display with 120Hz refresh rate`}
+                      className="w-full h-9 border border-gray-300 rounded-lg px-3 text-xs sm:text-sm font-bold text-gray-900 placeholder:font-normal placeholder:text-gray-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveDescriptionLine(idx)}
+                      className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer shrink-0"
+                      title="Remove description point"
+                      aria-label={`Remove description point ${idx + 1}`}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {nonEmptyDescriptionLines.length > 0 && (
+                <div className="rounded-lg bg-white border border-gray-200 p-3 space-y-1.5">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-gray-500">
+                    Live Bold Bullet Preview
+                  </p>
+                  <ul className="list-disc pl-5 space-y-1 text-xs sm:text-sm font-bold text-gray-900">
+                    {nonEmptyDescriptionLines.map((pt, i) => (
+                      <li key={i}>{pt}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
 
             <div>
