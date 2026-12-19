@@ -38,6 +38,32 @@ const extractProductsList = (data) => {
   return [];
 };
 
+const CATEGORY_MATCHERS = {
+  phone: (cat) => cat.includes("smartphone") || cat.includes("phone"),
+  earbuds: (cat) =>
+    cat.includes("earbud") || cat.includes("audio") || cat.includes("headphone"),
+  smartwatch: (cat) =>
+    cat.includes("smartwatch") || cat.includes("watch") || cat.includes("band"),
+  chargers: (cat) =>
+    cat.includes("charger") || cat.includes("cable") || cat.includes("power"),
+  covers: (cat) =>
+    cat.includes("cover") || cat.includes("case") || cat.includes("tempered"),
+};
+
+const TITLE_FALLBACKS = {
+  phone: (title) =>
+    /\b(iphone|galaxy|nord|redmi|iqoo|samsung|pixel|oneplus)\b/i.test(title),
+  earbuds: (title) =>
+    /\b(earbuds?|airdopes?|airpods?|airbod|neckband|headphones?|tws)\b/i.test(
+      title
+    ),
+  smartwatch: (title) => /\b(smartwatch|watch|band)\b/i.test(title),
+  chargers: (title) =>
+    /\b(charger|cable|power\s*bank|adapter)\b/i.test(title),
+  covers: (title) =>
+    /\b(cover|case|tempered|glass|screen\s*guard)\b/i.test(title),
+};
+
 const slides = [
   {
     id: 1,
@@ -177,57 +203,16 @@ const Home = ({ onAddToCart }) => {
     const filterKey = selectedCategory.toLowerCase();
 
     return products.filter((item) => {
-      const cat = String(item.category || "").toLowerCase();
-      const title = String(item.title || item.name || "").toLowerCase();
+      const cat = String(item.category || "").trim().toLowerCase();
+      const title = String(item.title || item.name || "").trim().toLowerCase();
 
-      if (filterKey === "phone") {
-        return (
-          cat.includes("smartphone") ||
-          cat.includes("phone") ||
-          title.includes("iphone") ||
-          title.includes("galaxy") ||
-          title.includes("nord") ||
-          title.includes("redmi") ||
-          title.includes("iqoo") ||
-          title.includes("samsung")
-        );
-      }
-      if (filterKey === "earbuds") {
-        return (
-          title.includes("earbuds") ||
-          title.includes("airdopes") ||
-          title.includes("airbod") ||
-          title.includes("neckband") ||
-          title.includes("headphones") ||
-          cat.includes("audio")
-        );
-      }
-      if (filterKey === "smartwatch") {
-        return (
-          title.includes("smartwatch") ||
-          title.includes("watch") ||
-          title.includes("band")
-        );
-      }
-      if (filterKey === "chargers") {
-        return (
-          cat.includes("charger") ||
-          title.includes("charger") ||
-          title.includes("cable") ||
-          title.includes("power bank")
-        );
-      }
-      if (filterKey === "covers") {
-        return (
-          cat.includes("cover") ||
-          cat.includes("case") ||
-          title.includes("cover") ||
-          title.includes("case") ||
-          title.includes("tempered")
-        );
+      const catMatcher = CATEGORY_MATCHERS[filterKey];
+      if (cat) {
+        return catMatcher ? catMatcher(cat) : cat.includes(filterKey);
       }
 
-      return cat.includes(filterKey) || title.includes(filterKey);
+      const titleFallback = TITLE_FALLBACKS[filterKey];
+      return titleFallback ? titleFallback(title) : title.includes(filterKey);
     });
   }, [products, selectedCategory]);
 
@@ -422,8 +407,8 @@ const Home = ({ onAddToCart }) => {
             <div className="bg-white rounded-xl border border-gray-200 p-8 text-center space-y-3">
               <p className="text-sm font-bold text-gray-700">
                 {products.length === 0
-                  ? "Database mein abhi koi product add nahi hai"
-                  : "Is category mein abhi koi item nahi mila"}
+                  ? "No products have been added to the database yet."
+                  : "No items found in this category."}
               </p>
               <div className="flex items-center justify-center gap-2.5">
                 {products.length > 0 && (
