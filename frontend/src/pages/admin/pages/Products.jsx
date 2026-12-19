@@ -290,12 +290,15 @@ const getGalleryImages = (item, preferredColor = "") => {
   return uniqueGallery;
 };
 
-const getProductDescription = (item) => {
+const getProductDescriptionPoints = (item) => {
   const customDesc = item?.description || item?.desc;
-  if (typeof customDesc === "string" && customDesc.trim()) {
-    return customDesc.trim();
+  if (typeof customDesc !== "string" || !customDesc.trim()) {
+    return [];
   }
-  return "";
+  return customDesc
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[•\-*]\s*/, "").trim())
+    .filter(Boolean);
 };
 
 const getHighlightsList = (item) => {
@@ -506,7 +509,7 @@ const Products = () => {
         });
 
         if (showRefreshToast) {
-          notify("Catalog database se refresh ho gaya.");
+          notify("Catalog refreshed from database.");
         }
       } catch (err) {
         if (silent) return;
@@ -514,12 +517,12 @@ const Products = () => {
         if (status === 401 || status === 403) {
           setErrorMsg(
             err?.response?.data?.message ||
-              "Admin session invalid ya unauthorized hai. Kripya admin se login karein."
+              "Admin session is invalid or unauthorized. Please sign in again."
           );
         } else if (!hasExistingItems) {
           setErrorMsg(
             err?.response?.data?.message ||
-              "Products load nahi ho paaye. Backend server check karein."
+              "Failed to load products. Please check the backend server."
           );
         }
       } finally {
@@ -595,11 +598,11 @@ const Products = () => {
       if (selectedProduct && selectedProduct._resolvedId === itemId) {
         setSelectedProduct(null);
       }
-      notify("Product database se delete kar diya gaya.");
+      notify("Product deleted from database.");
     } catch (err) {
       setErrorMsg(
         err?.response?.data?.message ||
-          "Product delete nahi ho paya. Kripya dobara try karein."
+          "Failed to delete product. Please try again."
       );
     } finally {
       setDeletingId("");
@@ -773,8 +776,8 @@ const Products = () => {
     ? gallery[activeImageIdx] || gallery[0] || variantImgUrl || ""
     : gallery[activeImageIdx] || variantImgUrl || gallery[0] || "";
 
-  const descriptionText = useMemo(
-    () => (selectedProduct ? getProductDescription(selectedProduct) : ""),
+  const descriptionPoints = useMemo(
+    () => (selectedProduct ? getProductDescriptionPoints(selectedProduct) : []),
     [selectedProduct]
   );
 
@@ -867,7 +870,7 @@ const Products = () => {
             Products Management
           </h1>
           <p className="text-xs sm:text-sm text-gray-500">
-            Inventory dekhein, naya product add karein, ya edit/delete karein
+            View inventory, add new products, or edit and delete existing items
           </p>
         </div>
 
@@ -957,7 +960,7 @@ const Products = () => {
         <div className="space-y-2.5 sm:space-y-0 sm:divide-y sm:divide-gray-100">
           {loading && (
             <p className="py-8 text-center text-sm font-medium text-gray-500">
-              Products database se load ho rahe hain...
+              Loading products from database...
             </p>
           )}
 
@@ -1062,7 +1065,7 @@ const Products = () => {
 
           {!loading && filteredProducts.length === 0 && (
             <p className="py-8 text-center text-sm text-gray-500">
-              Koi matching product nahi mila.
+              No matching products found.
             </p>
           )}
         </div>
@@ -1485,14 +1488,16 @@ const Products = () => {
                 </div>
               </div>
 
-              {descriptionText && (
+              {descriptionPoints.length > 0 && (
                 <div className="border-t border-gray-200 pt-4">
-                  <h4 className="text-sm font-black text-gray-900 mb-1.5">
+                  <h4 className="text-sm font-black text-gray-900 mb-2">
                     Product Description
                   </h4>
-                  <p className="text-xs sm:text-sm text-gray-700 leading-relaxed whitespace-pre-line">
-                    {descriptionText}
-                  </p>
+                  <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm font-bold text-gray-900 leading-relaxed">
+                    {descriptionPoints.map((pt, i) => (
+                      <li key={i}>{pt}</li>
+                    ))}
+                  </ul>
                 </div>
               )}
 
