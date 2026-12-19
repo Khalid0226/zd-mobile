@@ -303,15 +303,21 @@ const getVariantsForColor = (
     .filter(Boolean);
 };
 
-const getProductDescription = (product) => {
+const getProductDescriptionPoints = (product) => {
   const customDesc = product?.description || product?.desc;
-  if (typeof customDesc === "string" && customDesc.trim()) {
-    return customDesc.trim();
-  }
-  const title = product?.title || product?.name || "This product";
-  const brand = product?.brand || "ZD Mobile";
-  const category = product?.category || "Accessories";
-  return `${title} by ${brand} is available under ${category} at ZD Mobile & Accessories, Gomtipur, Ahmedabad. Verified quality, transparent pricing, GST invoice option, and fast local pickup or delivery.`;
+  const rawText =
+    typeof customDesc === "string" && customDesc.trim()
+      ? customDesc.trim()
+      : `${product?.title || product?.name || "This product"} by ${
+          product?.brand || "ZD Mobile"
+        } is available under ${
+          product?.category || "Accessories"
+        } at ZD Mobile & Accessories, Gomtipur, Ahmedabad.\nVerified quality, transparent pricing, GST invoice option, and fast local pickup or delivery.`;
+
+  return rawText
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[•\-*]\s*/, "").trim())
+    .filter(Boolean);
 };
 
 const getProductHighlights = (product) => {
@@ -520,7 +526,9 @@ const ProductDetail = ({ onAddToCart }) => {
           });
           if (!active) return;
           const singleProd = singleRes?.data?.product || singleRes?.data || null;
-          setProduct(singleProd && (singleProd._id || singleProd.id) ? singleProd : null);
+          setProduct(
+            singleProd && (singleProd._id || singleProd.id) ? singleProd : null
+          );
         }
       } catch {
         // Keep current product state if request fails
@@ -722,8 +730,8 @@ const ProductDetail = ({ onAddToCart }) => {
       ? Math.round(((mrpPrice - effectivePrice) / mrpPrice) * 100)
       : parseStrictNumber(product?.discount, 0);
 
-  const descriptionText = useMemo(
-    () => getProductDescription(product),
+  const descriptionPoints = useMemo(
+    () => getProductDescriptionPoints(product),
     [product]
   );
 
@@ -884,7 +892,7 @@ const ProductDetail = ({ onAddToCart }) => {
     return (
       <div className="min-h-screen bg-gray-100 flex items-center justify-center p-6">
         <p className="text-sm font-bold text-gray-600">
-          Product details load ho rahi hain...
+          Loading product details...
         </p>
       </div>
     );
@@ -894,7 +902,7 @@ const ProductDetail = ({ onAddToCart }) => {
     return (
       <div className="min-h-screen bg-gray-100 flex flex-col items-center justify-center p-6 text-center">
         <p className="text-lg font-bold text-gray-800 mb-3">
-          Product nahi mila
+          Product not found
         </p>
         <Link
           to="/shop"
@@ -1348,7 +1356,7 @@ const ProductDetail = ({ onAddToCart }) => {
 
                 {addedToast && (
                   <p className="text-xs font-bold text-emerald-700 text-center bg-emerald-50 border border-emerald-200 rounded py-1.5">
-                    Cart me add ho gaya!
+                    Added to cart!
                   </p>
                 )}
 
@@ -1382,12 +1390,14 @@ const ProductDetail = ({ onAddToCart }) => {
 
         <section className="mt-6 bg-white rounded-xl border border-gray-200 shadow-sm p-4 sm:p-7 space-y-6">
           <div>
-            <h2 className="text-lg sm:text-xl font-black text-gray-900 mb-2">
+            <h2 className="text-lg sm:text-xl font-black text-gray-900 mb-2.5">
               Product Description
             </h2>
-            <p className="text-xs sm:text-sm text-gray-700 leading-relaxed whitespace-pre-line">
-              {descriptionText}
-            </p>
+            <ul className="list-disc pl-5 space-y-1.5 text-xs sm:text-sm font-bold text-gray-900 leading-relaxed">
+              {descriptionPoints.map((point, idx) => (
+                <li key={idx}>{point}</li>
+              ))}
+            </ul>
           </div>
 
           {detailRows.length > 0 && (
