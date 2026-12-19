@@ -2,8 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link id="dynamic-favicon" rel="icon" type="image/png" href="/zd-logo.jpeg?v=2" />
-    <link rel="apple-touch-icon" href="/zd-logo.jpeg?v=2" />
+    <link rel="icon" type="image/jpeg" href="/zd-logo.jpeg" />
+    <link rel="apple-touch-icon" href="/zd-logo.jpeg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f97316" />
     <meta
@@ -11,44 +11,6 @@
       content="ZD Mobiles & Accessories — Smartphones, fast chargers, covers, and audio gear in Gomtipur, Ahmedabad."
     />
     <title>ZD Mobiles &amp; Accessories | Gomtipur, Ahmedabad</title>
-    <script>
-      (function () {
-        const size = 128;
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.onload = function () {
-          try {
-            const canvas = document.createElement("canvas");
-            canvas.width = size;
-            canvas.height = size;
-            const ctx = canvas.getContext("2d");
-            if (!ctx) return;
-
-            ctx.beginPath();
-            ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
-            ctx.closePath();
-            ctx.clip();
-
-            const scale = Math.max(size / img.width, size / img.height);
-            const drawW = img.width * scale;
-            const drawH = img.height * scale;
-            const dx = (size - drawW) / 2;
-            const dy = (size - drawH) / 2;
-
-            ctx.drawImage(img, dx, dy, drawW, drawH);
-
-            const link = document.getElementById("dynamic-favicon");
-            if (link) {
-              link.type = "image/png";
-              link.href = canvas.toDataURL("image/png");
-            }
-          } catch {
-            // Keep fallback href if canvas is restricted
-          }
-        };
-        img.src = "/zd-logo.jpeg?v=2";
-      })();
-    </script>
   </head>
   <body>
     <div id="root"></div>
