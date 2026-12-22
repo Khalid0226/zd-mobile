@@ -176,7 +176,7 @@ const Footer = () => {
             <ul className="space-y-2.5 text-xs text-gray-300">
               <li>
                 <a
-                  href="https://wa.me/919876543210?text=Hi%20ZD%20Mobile%2C%20I%20want%20to%20enquire%20about%20a%20product"
+                  href="https://wa.me/919173599480?text=Hi%20ZD%20Mobile%2C%20I%20want%20to%20enquire%20about%20a%20product"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 hover:text-orange-400 transition"
@@ -187,7 +187,7 @@ const Footer = () => {
               </li>
               <li>
                 <a
-                  href="https://instagram.com"
+                  href="https://www.instagram.com/zd_mobile_/"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 hover:text-orange-400 transition"
@@ -209,11 +209,11 @@ const Footer = () => {
               </li>
               <li>
                 <a
-                  href="tel:+919876543210"
+                  href="tel:+919173599480"
                   className="inline-flex items-center gap-2 hover:text-orange-400 transition"
                 >
                   <Phone className="w-4 h-4 text-orange-400 shrink-0" />
-                  <span>+91 98765 43210</span>
+                  <span>+91 9173599480</span>
                 </a>
               </li>
             </ul>
@@ -245,7 +245,7 @@ const Footer = () => {
           {/* Quick Original Social Logo Buttons */}
           <div className="flex items-center gap-2">
             <a
-              href="https://wa.me/919876543210"
+              href="https://wa.me/919173599480"
               target="_blank"
               rel="noreferrer"
               aria-label="WhatsApp"
@@ -255,7 +255,7 @@ const Footer = () => {
               <WhatsAppLogo className="w-5 h-5" />
             </a>
             <a
-              href="https://instagram.com"
+              href="https://www.instagram.com/zd_mobile_/"
               target="_blank"
               rel="noreferrer"
               aria-label="Instagram"
