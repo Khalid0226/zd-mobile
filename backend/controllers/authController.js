@@ -84,21 +84,21 @@ export const registerUser = async (req, res) => {
     if (!cleanName || !cleanPhone || !cleanPassword) {
       return res.status(400).json({
         ok: false,
-        message: "Full name, mobile number aur password zaroori hai.",
+        message: "Full name, mobile number, and password are required.",
       });
     }
 
     if (cleanPassword.length < 6) {
       return res.status(400).json({
         ok: false,
-        message: "Password kam se kam 6 characters ka hona chahiye.",
+        message: "Password must be at least 6 characters long.",
       });
     }
 
     if (cleanPincode && !/^\d{6}$/.test(cleanPincode)) {
       return res.status(400).json({
         ok: false,
-        message: "Pincode 6 digits ka hona chahiye (e.g. 380021).",
+        message: "Pincode must be 6 digits (e.g., 380021).",
       });
     }
 
@@ -110,7 +110,7 @@ export const registerUser = async (req, res) => {
     if (existingUser) {
       return res.status(409).json({
         ok: false,
-        message: "Is mobile number ya email se account pehle se मौजूद hai.",
+        message: "An account with this mobile number or email already exists.",
       });
     }
 
@@ -139,7 +139,7 @@ export const registerUser = async (req, res) => {
 
     return res.status(201).json({
       ok: true,
-      message: "Account created successfully",
+      message: "Account created successfully.",
       user: safeUser,
       token,
     });
@@ -147,12 +147,12 @@ export const registerUser = async (req, res) => {
     if (error?.code === 11000) {
       return res.status(409).json({
         ok: false,
-        message: "Is mobile number ya email se account pehle se मौजूद hai.",
+        message: "An account with this mobile number or email already exists.",
       });
     }
     return res.status(500).json({
       ok: false,
-      message: error.message || "Registration failed",
+      message: error.message || "Registration failed.",
     });
   }
 };
@@ -167,7 +167,7 @@ export const loginUser = async (req, res) => {
     if (!loginId || !cleanPassword) {
       return res.status(400).json({
         ok: false,
-        message: "Mobile / Email aur password daalo.",
+        message: "Mobile number or email and password are required.",
       });
     }
 
@@ -179,14 +179,14 @@ export const loginUser = async (req, res) => {
     if (!user) {
       return res.status(401).json({
         ok: false,
-        message: "Invalid mobile/email ya password.",
+        message: "Invalid mobile/email or password.",
       });
     }
 
     if (user.isActive === false || user.isBlocked === true) {
       return res.status(403).json({
         ok: false,
-        message: "Account disabled ya blocked hai.",
+        message: "Account is disabled or blocked.",
       });
     }
 
@@ -194,7 +194,7 @@ export const loginUser = async (req, res) => {
     if (!isMatch) {
       return res.status(401).json({
         ok: false,
-        message: "Invalid mobile/email ya password.",
+        message: "Invalid mobile/email or password.",
       });
     }
 
@@ -209,14 +209,14 @@ export const loginUser = async (req, res) => {
 
     return res.status(200).json({
       ok: true,
-      message: "Login successful",
+      message: "Login successful.",
       user: safeUser,
       token,
     });
   } catch (error) {
     return res.status(500).json({
       ok: false,
-      message: error.message || "Login failed",
+      message: error.message || "Login failed.",
     });
   }
 };
@@ -231,29 +231,24 @@ export const forgotPassword = async (req, res) => {
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return res.status(400).json({
         ok: false,
-        message: "Kripya ek valid email address daalein.",
+        message: "Please enter a valid email address.",
       });
     }
+
+    const genericSuccessMessage =
+      "If an account exists with this email, a 6-digit OTP has been sent (valid for 10 minutes).";
 
     const user = await User.findOne({ email: cleanEmail });
-    if (!user) {
-      return res.status(404).json({
-        ok: false,
-        message: "Is email se koi account registered nahi mila.",
-      });
-    }
-
-    if (isAdminUser(user)) {
-      return res.status(403).json({
-        ok: false,
-        message: "Admin account ke liye Forgot Password allowed nahi hai.",
-      });
-    }
-
-    if (user.isActive === false || user.isBlocked === true) {
-      return res.status(403).json({
-        ok: false,
-        message: "Account disabled ya blocked hai.",
+    if (
+      !user ||
+      isAdminUser(user) ||
+      user.isActive === false ||
+      user.isBlocked === true
+    ) {
+      // Do not reveal whether the email exists, is disabled, or belongs to an admin
+      return res.status(200).json({
+        ok: true,
+        message: genericSuccessMessage,
       });
     }
 
@@ -277,12 +272,12 @@ export const forgotPassword = async (req, res) => {
 
     return res.status(200).json({
       ok: true,
-      message: "Aapke email par 6-digit OTP bhej diya gaya hai (10 min valid).",
+      message: genericSuccessMessage,
     });
   } catch (error) {
     return res.status(500).json({
       ok: false,
-      message: error.message || "OTP bhejne mein problem aayi.",
+      message: error.message || "Failed to send OTP.",
     });
   }
 };
@@ -298,29 +293,20 @@ export const verifyResetOtp = async (req, res) => {
     if (!cleanEmail || !/^\d{6}$/.test(cleanOtp)) {
       return res.status(400).json({
         ok: false,
-        message: "Valid email aur 6-digit OTP daalein.",
+        message: "Please enter a valid email and 6-digit OTP.",
       });
     }
 
     const user = await User.findOne({ email: cleanEmail });
-    if (!user) {
+    if (
+      !user ||
+      isAdminUser(user) ||
+      !user.resetOtpHash ||
+      !user.resetOtpExpires
+    ) {
       return res.status(400).json({
         ok: false,
-        message: "Invalid ya expired OTP. Kripya naya OTP request karein.",
-      });
-    }
-
-    if (isAdminUser(user)) {
-      return res.status(403).json({
-        ok: false,
-        message: "Admin account ke liye Forgot Password allowed nahi hai.",
-      });
-    }
-
-    if (!user.resetOtpHash || !user.resetOtpExpires) {
-      return res.status(400).json({
-        ok: false,
-        message: "Invalid ya expired OTP. Kripya naya OTP request karein.",
+        message: "Invalid or expired OTP. Please request a new OTP.",
       });
     }
 
@@ -329,15 +315,14 @@ export const verifyResetOtp = async (req, res) => {
       await user.save();
       return res.status(400).json({
         ok: false,
-        message: "OTP expire ho chuka hai. Kripya naya OTP mangwayein.",
+        message: "OTP has expired. Please request a new OTP.",
       });
     }
 
     if (Number(user.resetOtpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
       return res.status(429).json({
         ok: false,
-        message:
-          "Zyada galat OTP attempts ho gaye hain. Kripya naya OTP mangwayein.",
+        message: "Too many incorrect OTP attempts. Please request a new OTP.",
       });
     }
 
@@ -346,13 +331,13 @@ export const verifyResetOtp = async (req, res) => {
       await user.save();
       return res.status(400).json({
         ok: false,
-        message: "Galat OTP. Kripya dobara check karein.",
+        message: "Invalid OTP. Please check and try again.",
       });
     }
 
     return res.status(200).json({
       ok: true,
-      message: "OTP verify ho gaya. Ab naya password set karein.",
+      message: "OTP verified successfully. You can now set a new password.",
     });
   } catch (error) {
     return res.status(500).json({
@@ -374,36 +359,27 @@ export const resetPassword = async (req, res) => {
     if (!cleanEmail || !/^\d{6}$/.test(cleanOtp)) {
       return res.status(400).json({
         ok: false,
-        message: "Valid email aur 6-digit OTP zaroori hai.",
+        message: "Valid email and 6-digit OTP are required.",
       });
     }
 
     if (newPassword.length < 6) {
       return res.status(400).json({
         ok: false,
-        message: "Naya password kam se kam 6 characters ka hona chahiye.",
+        message: "New password must be at least 6 characters long.",
       });
     }
 
     const user = await User.findOne({ email: cleanEmail });
-    if (!user) {
+    if (
+      !user ||
+      isAdminUser(user) ||
+      !user.resetOtpHash ||
+      !user.resetOtpExpires
+    ) {
       return res.status(400).json({
         ok: false,
-        message: "Invalid ya expired OTP. Kripya naya OTP request karein.",
-      });
-    }
-
-    if (isAdminUser(user)) {
-      return res.status(403).json({
-        ok: false,
-        message: "Admin account ke liye Forgot Password allowed nahi hai.",
-      });
-    }
-
-    if (!user.resetOtpHash || !user.resetOtpExpires) {
-      return res.status(400).json({
-        ok: false,
-        message: "Invalid ya expired OTP. Kripya naya OTP request karein.",
+        message: "Invalid or expired OTP. Please request a new OTP.",
       });
     }
 
@@ -412,15 +388,14 @@ export const resetPassword = async (req, res) => {
       await user.save();
       return res.status(400).json({
         ok: false,
-        message: "OTP expire ho chuka hai. Kripya naya OTP mangwayein.",
+        message: "OTP has expired. Please request a new OTP.",
       });
     }
 
     if (Number(user.resetOtpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
       return res.status(429).json({
         ok: false,
-        message:
-          "Zyada galat OTP attempts ho gaye hain. Kripya naya OTP mangwayein.",
+        message: "Too many incorrect OTP attempts. Please request a new OTP.",
       });
     }
 
@@ -429,7 +404,7 @@ export const resetPassword = async (req, res) => {
       await user.save();
       return res.status(400).json({
         ok: false,
-        message: "Galat OTP. Kripya dobara check karein.",
+        message: "Invalid OTP. Please check and try again.",
       });
     }
 
@@ -440,7 +415,7 @@ export const resetPassword = async (req, res) => {
 
     return res.status(200).json({
       ok: true,
-      message: "Password successfully reset ho gaya. Ab aap login kar sakte hain.",
+      message: "Password reset successfully. You can now log in.",
     });
   } catch (error) {
     return res.status(500).json({
@@ -491,7 +466,7 @@ export const getMe = async (req, res) => {
   } catch (error) {
     return res.status(500).json({
       ok: false,
-      message: error.message || "Failed to fetch session user",
+      message: error.message || "Failed to fetch session user.",
     });
   }
 };
@@ -519,14 +494,14 @@ export const updateProfile = async (req, res) => {
     if (!cleanName || !cleanPhone) {
       return res.status(400).json({
         ok: false,
-        message: "Full name aur mobile number zaroori hai.",
+        message: "Full name and mobile number are required.",
       });
     }
 
     if (cleanPincode && !/^\d{6}$/.test(cleanPincode)) {
       return res.status(400).json({
         ok: false,
-        message: "Pincode 6 digits ka hona chahiye (e.g. 380021).",
+        message: "Pincode must be 6 digits (e.g., 380021).",
       });
     }
 
@@ -540,7 +515,8 @@ export const updateProfile = async (req, res) => {
     if (conflictUser) {
       return res.status(409).json({
         ok: false,
-        message: "Yeh mobile number ya email kisi aur account mein registered hai.",
+        message:
+          "This mobile number or email is already registered with another account.",
       });
     }
 
@@ -563,7 +539,7 @@ export const updateProfile = async (req, res) => {
     if (!updatedUser) {
       return res.status(404).json({
         ok: false,
-        message: "User not found",
+        message: "User not found.",
       });
     }
 
@@ -574,19 +550,20 @@ export const updateProfile = async (req, res) => {
 
     return res.status(200).json({
       ok: true,
-      message: "Profile updated successfully",
+      message: "Profile updated successfully.",
       user: safeUser,
     });
   } catch (error) {
     if (error?.code === 11000) {
       return res.status(409).json({
         ok: false,
-        message: "Yeh mobile number ya email kisi aur account mein registered hai.",
+        message:
+          "This mobile number or email is already registered with another account.",
       });
     }
     return res.status(500).json({
       ok: false,
-      message: error.message || "Profile update failed",
+      message: error.message || "Profile update failed.",
     });
   }
 };
@@ -605,7 +582,7 @@ export const logoutUser = (req, res) => {
     res.clearCookie("zd.sid", cookieOptions);
     return res.status(200).json({
       ok: true,
-      message: "Logged out successfully",
+      message: "Logged out successfully.",
     });
   }
 
@@ -613,13 +590,13 @@ export const logoutUser = (req, res) => {
     if (err) {
       return res.status(500).json({
         ok: false,
-        message: "Logout failed",
+        message: "Logout failed.",
       });
     }
     res.clearCookie("zd.sid", cookieOptions);
     return res.status(200).json({
       ok: true,
-      message: "Logged out successfully",
+      message: "Logged out successfully.",
     });
   });
 };
