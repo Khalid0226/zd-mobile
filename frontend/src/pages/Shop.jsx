@@ -120,7 +120,7 @@ const Shop = ({ onAddToCart }) => {
       setErrorMsg(
         err?.response?.data?.message ||
           err?.message ||
-          "Live products load nahi ho paaye. Backend API (/api/products) check karein."
+          "Unable to load live products. Please check the backend API (/api/products)."
       );
     } finally {
       setLoading(false);
@@ -412,13 +412,13 @@ const Shop = ({ onAddToCart }) => {
               <div className="bg-white rounded-xl border border-gray-200 p-10 text-center space-y-3">
                 <p className="text-base font-bold text-gray-800">
                   {products.length === 0
-                    ? "Database mein abhi koi product add nahi hai"
-                    : "Is filter ke hisab se koi product nahi mila"}
+                    ? "No products have been added to the database yet"
+                    : "No products match the selected filters"}
                 </p>
                 <p className="text-xs sm:text-sm text-gray-500">
                   {products.length === 0
-                    ? "Admin panel se naya product add karein, ya Refresh/Network tab check karein."
-                    : "Dusra keyword try karo ya filters reset karo."}
+                    ? "Please add a new product from the admin panel, or try refreshing / checking the Network tab."
+                    : "Try a different keyword or reset the filters."}
                 </p>
                 <div className="flex items-center justify-center gap-2.5 pt-1">
                   <button
