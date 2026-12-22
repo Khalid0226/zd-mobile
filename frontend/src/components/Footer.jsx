@@ -158,6 +158,11 @@ const Footer = () => {
                   Shopping Cart
                 </Link>
               </li>
+              {/* <li>
+                <Link to="/login" className="hover:text-orange-400 hover:underline">
+                  Sign In / Register
+                </Link>
+              </li> */}
               <li>
                 <Link to="/account" className="hover:text-orange-400 hover:underline">
                   My Account
