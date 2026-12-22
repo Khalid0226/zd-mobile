@@ -98,7 +98,7 @@ export const registerUser = async (req, res) => {
     if (cleanPincode && !/^\d{6}$/.test(cleanPincode)) {
       return res.status(400).json({
         ok: false,
-        message: "Pincode must be 6 digits (e.g., 380021).",
+        message: "Pincode must be 6 digits (e.g. 380021).",
       });
     }
 
@@ -235,20 +235,18 @@ export const forgotPassword = async (req, res) => {
       });
     }
 
-    const genericSuccessMessage =
-      "If an account exists with this email, a 6-digit OTP has been sent (valid for 10 minutes).";
-
     const user = await User.findOne({ email: cleanEmail });
-    if (
-      !user ||
-      isAdminUser(user) ||
-      user.isActive === false ||
-      user.isBlocked === true
-    ) {
-      // Do not reveal whether the email exists, is disabled, or belongs to an admin
-      return res.status(200).json({
-        ok: true,
-        message: genericSuccessMessage,
+    if (!user || isAdminUser(user)) {
+      return res.status(404).json({
+        ok: false,
+        message: "Invalid email address.",
+      });
+    }
+
+    if (user.isActive === false || user.isBlocked === true) {
+      return res.status(403).json({
+        ok: false,
+        message: "Account is disabled or blocked.",
       });
     }
 
@@ -272,7 +270,7 @@ export const forgotPassword = async (req, res) => {
 
     return res.status(200).json({
       ok: true,
-      message: genericSuccessMessage,
+      message: "A 6-digit OTP has been sent to your email (valid for 10 minutes).",
     });
   } catch (error) {
     return res.status(500).json({
@@ -337,7 +335,7 @@ export const verifyResetOtp = async (req, res) => {
 
     return res.status(200).json({
       ok: true,
-      message: "OTP verified successfully. You can now set a new password.",
+      message: "OTP verified successfully. Please set your new password.",
     });
   } catch (error) {
     return res.status(500).json({
@@ -501,7 +499,7 @@ export const updateProfile = async (req, res) => {
     if (cleanPincode && !/^\d{6}$/.test(cleanPincode)) {
       return res.status(400).json({
         ok: false,
-        message: "Pincode must be 6 digits (e.g., 380021).",
+        message: "Pincode must be 6 digits (e.g. 380021).",
       });
     }
 
