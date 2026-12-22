@@ -198,7 +198,7 @@ const Footer = () => {
               </li>
               <li>
                 <a
-                  href="https://youtube.com"
+                  href="https://www.youtube.com/@ZDmobileAccessories"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 hover:text-orange-400 transition"
@@ -265,7 +265,7 @@ const Footer = () => {
               <InstagramLogo className="w-5 h-5" />
             </a>
             <a
-              href="https://youtube.com"
+              href="https://www.youtube.com/@ZDmobileAccessories"
               target="_blank"
               rel="noreferrer"
               aria-label="YouTube"
