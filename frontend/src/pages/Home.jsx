@@ -5,14 +5,14 @@ import api from "../api/axios";
 import ProductCard from "../components/ProductCard";
 import { categoriesData } from "../data/mockProducts";
 
-const HOME_PRODUCTS_CACHE_KEY = "zd_home_products_cache_v1";
+const HOME_PRODUCTS_CACHE_KEY = "zd_home_products_cache_v2";
 
 const readCachedHomeProducts = () => {
   try {
-    const raw = sessionStorage.getItem(HOME_PRODUCTS_CACHE_KEY);
+    const raw = localStorage.getItem(HOME_PRODUCTS_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : null;
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
   } catch {
     return null;
   }
@@ -20,10 +20,8 @@ const readCachedHomeProducts = () => {
 
 const writeCachedHomeProducts = (list) => {
   try {
-    sessionStorage.setItem(
-      HOME_PRODUCTS_CACHE_KEY,
-      JSON.stringify(Array.isArray(list) ? list : [])
-    );
+    if (!Array.isArray(list)) return;
+    localStorage.setItem(HOME_PRODUCTS_CACHE_KEY, JSON.stringify(list));
   } catch {
     // Ignore storage quota errors
   }
@@ -143,7 +141,7 @@ const Home = ({ onAddToCart }) => {
       setProducts(list);
       writeCachedHomeProducts(list);
     } catch {
-      // Keep current state if request fails
+      // Keep current cached/displayed products if request fails or times out
     } finally {
       setLoading(false);
     }
