@@ -300,7 +300,7 @@ const Footer = () => {
           </Link>
         </div>
         <p className="text-gray-400">
-          © {new Date().getFullYear()} ZD Mobile®. All rights reserved. Gomtipur, Ahmedabad
+          © {new Date().getFullYear()} ZD Mobile™. All rights reserved. Gomtipur, Ahmedabad
         </p>
       </div>
     </footer>
