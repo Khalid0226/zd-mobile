@@ -95,11 +95,6 @@ const Footer = () => {
                   Hot Deals &amp; Offers
                 </Link>
               </li>
-              {/* <li>
-                <Link to="/admin" className="hover:text-orange-400 hover:underline">
-                  Admin Console
-                </Link>
-              </li> */}
               <li className="flex items-center gap-1.5 text-gray-400 pt-1">
                 <Clock className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                 <span>10:00 AM – 11:00 PM</span>
@@ -158,11 +153,6 @@ const Footer = () => {
                   Shopping Cart
                 </Link>
               </li>
-              {/* <li>
-                <Link to="/login" className="hover:text-orange-400 hover:underline">
-                  Sign In / Register
-                </Link>
-              </li> */}
               <li>
                 <Link to="/account" className="hover:text-orange-400 hover:underline">
                   My Account
@@ -297,7 +287,7 @@ const Footer = () => {
       </div>
 
       {/* 4. Bottom Dark Copyright Bar */}
-      <div className="bg-[#131921] text-gray-300 text-xs py-5 px-4 text-center space-y-1">
+      <div className="bg-[#131921] text-gray-300 text-xs pt-5 pb-20 md:pb-5 px-4 text-center space-y-1">
         <div className="flex flex-wrap justify-center gap-5 font-medium">
           <Link to="/" className="hover:underline">
             Conditions of Use
@@ -310,7 +300,7 @@ const Footer = () => {
           </Link>
         </div>
         <p className="text-gray-400">
-          © {new Date().getFullYear()}, ZD Mobile &amp; Accessories, Gomtipur, Ahmedabad
+          © {new Date().getFullYear()} ZD Mobile®. All rights reserved. Gomtipur, Ahmedabad
         </p>
       </div>
     </footer>
