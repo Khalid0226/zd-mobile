@@ -11,7 +11,7 @@ import api from "../api/axios";
 import { categoriesData } from "../data/mockProducts";
 import ProductCard from "../components/ProductCard";
 
-const SHOP_PRODUCTS_CACHE_KEY = "zd_shop_products_cache_v1";
+const SHOP_PRODUCTS_CACHE_KEY = "zd_shop_products_cache_v2";
 
 const readCachedShopProducts = () => {
   try {
@@ -66,28 +66,21 @@ const matchesSearchQuery = (product, rawQuery) => {
   if (!q) return true;
 
   const title = normalizeText(product?.title || product?.name || "");
+  const model = normalizeText(product?.model || "");
   const brand = normalizeText(product?.brand || "");
-  const category = normalizeText(product?.category || "");
-  const description = normalizeText(product?.description || "");
-
-  if (title.includes(q)) return true;
 
   const tokens = q.split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return true;
 
   return tokens.every((token) => {
-    const boundaryRegex = new RegExp(`\\b${escapeRegex(token)}`, "i");
-    const matchesPrimary =
-      boundaryRegex.test(title) ||
-      boundaryRegex.test(category) ||
-      boundaryRegex.test(brand);
-
-    if (matchesPrimary) return true;
-
+    const boundaryRegex = new RegExp(
+      `(^|\\s|[^a-z0-9])${escapeRegex(token)}(?=$|\\s|[^a-z0-9])`,
+      "i"
+    );
     return (
-      tokens.length === 1 &&
-      token.length >= 4 &&
-      boundaryRegex.test(description)
+      boundaryRegex.test(title) ||
+      boundaryRegex.test(model) ||
+      boundaryRegex.test(brand)
     );
   });
 };
