@@ -58,6 +58,40 @@ const brandOptions = [
 const normalizeText = (val = "") =>
   String(val).replace(/\s+/g, " ").trim().toLowerCase();
 
+const escapeRegex = (val = "") =>
+  String(val).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const matchesSearchQuery = (product, rawQuery) => {
+  const q = normalizeText(rawQuery);
+  if (!q) return true;
+
+  const title = normalizeText(product?.title || product?.name || "");
+  const brand = normalizeText(product?.brand || "");
+  const category = normalizeText(product?.category || "");
+  const description = normalizeText(product?.description || "");
+
+  if (title.includes(q)) return true;
+
+  const tokens = q.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+
+  return tokens.every((token) => {
+    const boundaryRegex = new RegExp(`\\b${escapeRegex(token)}`, "i");
+    const matchesPrimary =
+      boundaryRegex.test(title) ||
+      boundaryRegex.test(category) ||
+      boundaryRegex.test(brand);
+
+    if (matchesPrimary) return true;
+
+    return (
+      tokens.length === 1 &&
+      token.length >= 4 &&
+      boundaryRegex.test(description)
+    );
+  });
+};
+
 const getCanonicalCategoryKey = (rawCat = "") => {
   const val = normalizeText(rawCat);
   if (!val || val === "all") return "all";
@@ -180,14 +214,7 @@ const Shop = ({ onAddToCart }) => {
     }
 
     if (searchQuery.trim()) {
-      const q = normalizeText(searchQuery);
-      list = list.filter(
-        (p) =>
-          normalizeText(p.title || p.name).includes(q) ||
-          normalizeText(p.brand).includes(q) ||
-          normalizeText(p.category).includes(q) ||
-          normalizeText(p.description).includes(q)
-      );
+      list = list.filter((p) => matchesSearchQuery(p, searchQuery));
     }
 
     const getPrice = (item) =>
@@ -316,7 +343,8 @@ const Shop = ({ onAddToCart }) => {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <h1 className="text-xl sm:text-2xl font-black text-gray-900">
-                ZD Mobile <span className="text-orange-600">Store Catalog</span>
+                ZD Mobile®{" "}
+                <span className="text-orange-600">Store Catalog</span>
               </h1>
               <p className="text-xs sm:text-sm text-gray-500">
                 {loading
