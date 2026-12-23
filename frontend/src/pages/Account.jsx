@@ -117,17 +117,17 @@ const Account = ({
     const cleanPincode = profileForm.pincode.replace(/\D/g, "").slice(0, 6);
 
     if (!cleanName) {
-      setErrorMsg("Naam khali nahi ho sakta.");
+      setErrorMsg("Full name cannot be empty.");
       return;
     }
 
     if (cleanPhone && !/^[6-9]\d{9}$/.test(cleanPhone.replace(/\D/g, ""))) {
-      setErrorMsg("Valid 10-digit mobile number enter karein.");
+      setErrorMsg("Please enter a valid 10-digit mobile number.");
       return;
     }
 
     if (cleanPincode && !/^\d{6}$/.test(cleanPincode)) {
-      setErrorMsg("Valid 6-digit pincode enter karein (e.g. 380021).");
+      setErrorMsg("Please enter a valid 6-digit pincode (e.g., 380021).");
       return;
     }
 
@@ -166,13 +166,13 @@ const Account = ({
       if (onAuthSuccess) onAuthSuccess(mergedUser);
       setIsEditing(false);
       setSavedNotice(
-        "Profile details (Name, Phone, Email, Address, Pincode) save ho gayi hain."
+        "Profile details (Name, Phone, Email, Address, Pincode) have been saved."
       );
       setTimeout(() => setSavedNotice(""), 3000);
     } catch (err) {
       setErrorMsg(
         err?.response?.data?.message ||
-          "Profile update karne mein problem aayi. Dubara try karein."
+          "Failed to update profile. Please try again."
       );
     } finally {
       setSaving(false);
@@ -201,7 +201,7 @@ const Account = ({
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-extrabold uppercase tracking-wider text-orange-400">
-                    ZD Mobile Customer Account
+                    ZD Mobile® Customer Account
                   </span>
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full">
                     <ShieldCheck className="w-3 h-3" />
@@ -327,7 +327,7 @@ const Account = ({
                   Personal &amp; Delivery Details
                 </h2>
                 <p className="text-xs text-gray-500">
-                  Name, phone, email, address aur pincode yahan se update karein
+                  Update your name, phone, email, address, and pincode here
                 </p>
               </div>
             </div>
@@ -570,7 +570,7 @@ const Account = ({
               ) : (
                 <div className="p-4 rounded-xl bg-gray-50 border border-dashed border-gray-300 text-center space-y-2">
                   <p className="text-xs font-semibold text-gray-600">
-                    Abhi tak koi order place nahi hua hai.
+                    No orders placed yet.
                   </p>
                   <Link
                     to="/shop"
@@ -584,7 +584,7 @@ const Account = ({
 
             <div className="bg-white rounded-2xl border border-gray-200 shadow-xs p-5 space-y-2.5">
               <h3 className="text-sm font-black text-gray-900">
-                ZD Mobile Store Perks
+                ZD Mobile® Store Perks
               </h3>
               <ul className="text-xs text-gray-600 space-y-2">
                 <li className="flex items-start gap-2">
