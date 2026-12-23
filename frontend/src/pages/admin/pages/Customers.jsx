@@ -22,12 +22,17 @@ const toSafeNumber = (val, fallback = 0) => {
   return Number.isFinite(num) ? num : fallback;
 };
 
+const normalizePhoneDigits = (val = "") => String(val || "").replace(/\D/g, "");
+
 const getOrderItems = (ord) => {
   if (Array.isArray(ord?.items) && ord.items.length > 0) {
     return ord.items.map((item, idx) => ({
       id: item?._id || item?.id || `it_${idx}`,
       title: item?.title || item?.name || "Store Item",
-      qty: Math.max(1, Math.floor(toSafeNumber(item?.qty ?? item?.quantity, 1) || 1)),
+      qty: Math.max(
+        1,
+        Math.floor(toSafeNumber(item?.qty ?? item?.quantity, 1) || 1)
+      ),
       price: Math.max(0, toSafeNumber(item?.price ?? item?.sellingPrice, 0)),
     }));
   }
@@ -35,7 +40,10 @@ const getOrderItems = (ord) => {
     {
       id: "single_item",
       title: ord?.productTitle || ord?.title || "Store Item",
-      qty: Math.max(1, Math.floor(toSafeNumber(ord?.qty ?? ord?.quantity, 1) || 1)),
+      qty: Math.max(
+        1,
+        Math.floor(toSafeNumber(ord?.qty ?? ord?.quantity, 1) || 1)
+      ),
       price: Math.max(0, toSafeNumber(ord?.price, 0)),
     },
   ];
@@ -54,6 +62,20 @@ const getOrderAmount = (ord, items) => {
   if (calculated > 0) return calculated;
 
   return Number.isFinite(direct) ? Math.max(0, direct) : 0;
+};
+
+const mapOrderHistoryEntry = (ord, ordIdx) => {
+  const items = getOrderItems(ord);
+  const unitsInOrder = items.reduce((sum, it) => sum + it.qty, 0);
+  const amount = getOrderAmount(ord, items);
+  return {
+    ordId: ord?.orderNumber || ord?.id || ord?._id || `ord_${ordIdx + 1}`,
+    status: ord?.status || "Pending",
+    amount,
+    unitsInOrder,
+    items,
+    date: ord?.createdAt || ord?.date || ord?.orderDate || "",
+  };
 };
 
 const getInitials = (name = "") => {
@@ -82,19 +104,9 @@ const normalizeCustomer = (raw, index) => {
   const stats = raw?.stats || {};
   const rawOrders = Array.isArray(stats.orders) ? stats.orders : [];
 
-  const ordersHistory = rawOrders.map((ord, ordIdx) => {
-    const items = getOrderItems(ord);
-    const unitsInOrder = items.reduce((sum, it) => sum + it.qty, 0);
-    const amount = getOrderAmount(ord, items);
-    return {
-      ordId: ord?.orderNumber || ord?.id || ord?._id || `ord_${ordIdx + 1}`,
-      status: ord?.status || "Pending",
-      amount,
-      unitsInOrder,
-      items,
-      date: ord?.createdAt || ord?.date || ord?.orderDate || "",
-    };
-  });
+  const ordersHistory = rawOrders.map((ord, ordIdx) =>
+    mapOrderHistoryEntry(ord, ordIdx)
+  );
 
   const addrObj =
     typeof raw?.address === "object" && raw?.address !== null
@@ -171,17 +183,28 @@ const normalizeCustomer = (raw, index) => {
 
 const Customers = () => {
   const [customers, setCustomers] = useState([]);
+  const [fallbackOrders, setFallbackOrders] = useState([]);
   const [apiSummary, setApiSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState(null);
+  const [showAllOrders, setShowAllOrders] = useState(false);
 
   const fetchCustomers = useCallback(async () => {
     setLoading(true);
     setErrorMsg("");
     try {
-      const { data } = await api.get("/admin/customers");
+      const [custRes, ordRes] = await Promise.allSettled([
+        api.get("/admin/customers"),
+        api.get("/admin/orders").catch(() => api.get("/orders")),
+      ]);
+
+      if (custRes.status !== "fulfilled") {
+        throw custRes.reason;
+      }
+
+      const data = custRes.value?.data;
       const list = Array.isArray(data?.customers)
         ? data.customers
         : Array.isArray(data)
@@ -197,6 +220,18 @@ const Customers = () => {
 
       setCustomers(customerOnly);
       setApiSummary(data?.summary || null);
+
+      if (ordRes.status === "fulfilled") {
+        const rawOrd = ordRes.value?.data;
+        const ordList = Array.isArray(rawOrd?.orders)
+          ? rawOrd.orders
+          : Array.isArray(rawOrd)
+          ? rawOrd
+          : [];
+        setFallbackOrders(ordList);
+      } else {
+        setFallbackOrders([]);
+      }
     } catch (err) {
       const status = err?.response?.status;
       if (status === 401 || status === 403) {
@@ -211,6 +246,7 @@ const Customers = () => {
         );
       }
       setCustomers([]);
+      setFallbackOrders([]);
       setApiSummary(null);
     } finally {
       setLoading(false);
@@ -222,6 +258,7 @@ const Customers = () => {
   }, [fetchCustomers]);
 
   useEffect(() => {
+    setShowAllOrders(false);
     if (!selectedCustomerId) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -247,6 +284,46 @@ const Customers = () => {
     () => customers.find((c) => c.id === selectedCustomerId) || null,
     [customers, selectedCustomerId]
   );
+
+  const activeCustomerOrders = useMemo(() => {
+    if (!activeCustomer) return [];
+
+    if (activeCustomer.ordersHistory.length > 0) {
+      return activeCustomer.ordersHistory;
+    }
+
+    const custPhone = normalizePhoneDigits(activeCustomer.phone).slice(-10);
+    const custEmail = String(activeCustomer.email || "").trim().toLowerCase();
+
+    return fallbackOrders
+      .filter((ord) => {
+        const uid = String(
+          ord?.userId || ord?.user?._id || ord?.user || ""
+        ).trim();
+        const oPhone = normalizePhoneDigits(
+          ord?.customerPhone || ord?.phone || ""
+        ).slice(-10);
+        const oEmail = String(ord?.customerEmail || ord?.email || "")
+          .trim()
+          .toLowerCase();
+
+        return (
+          (uid && uid === activeCustomer.id) ||
+          (custPhone && oPhone && custPhone === oPhone) ||
+          (custEmail && oEmail && custEmail === oEmail)
+        );
+      })
+      .map((ord, ordIdx) => mapOrderHistoryEntry(ord, ordIdx));
+  }, [activeCustomer, fallbackOrders]);
+
+  const visibleCustomerOrders = useMemo(() => {
+    const sorted = [...activeCustomerOrders].sort((a, b) => {
+      const tA = a.date ? new Date(a.date).getTime() : 0;
+      const tB = b.date ? new Date(b.date).getTime() : 0;
+      return tB - tA;
+    });
+    return showAllOrders ? sorted : sorted.slice(0, 3);
+  }, [activeCustomerOrders, showAllOrders]);
 
   const summaryStats = useMemo(() => {
     if (apiSummary) {
@@ -638,21 +715,38 @@ const Customers = () => {
 
               {/* Order & Product History */}
               <div className="space-y-2.5">
-                <h4 className="text-xs font-black uppercase tracking-wider text-gray-800 flex items-center gap-1.5">
-                  <ShoppingBag className="w-4 h-4 text-orange-600" />
-                  <span>
-                    Order &amp; Product History (
-                    {activeCustomer.ordersHistory.length})
-                  </span>
-                </h4>
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-gray-800 flex items-center gap-1.5">
+                    <ShoppingBag className="w-4 h-4 text-orange-600" />
+                    <span>
+                      {showAllOrders
+                        ? "Order & Product History"
+                        : `Last ${Math.min(3, activeCustomerOrders.length)} Orders`}
+                      {activeCustomerOrders.length > 0 &&
+                        ` (${activeCustomerOrders.length} total)`}
+                    </span>
+                  </h4>
 
-                {activeCustomer.ordersHistory.length === 0 ? (
+                  {activeCustomerOrders.length > 3 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllOrders((prev) => !prev)}
+                      className="text-xs font-bold text-orange-600 hover:underline cursor-pointer"
+                    >
+                      {showAllOrders
+                        ? "Show Last 3"
+                        : `Show All (${activeCustomerOrders.length})`}
+                    </button>
+                  )}
+                </div>
+
+                {visibleCustomerOrders.length === 0 ? (
                   <p className="text-xs text-gray-500 py-4 text-center border border-dashed border-gray-200 rounded-xl">
                     This customer has not placed any orders yet.
                   </p>
                 ) : (
                   <div className="space-y-2.5">
-                    {activeCustomer.ordersHistory.map((entry) => (
+                    {visibleCustomerOrders.map((entry) => (
                       <div
                         key={entry.ordId}
                         className="rounded-xl border border-gray-200 p-3.5 bg-gray-50/50 space-y-2"
