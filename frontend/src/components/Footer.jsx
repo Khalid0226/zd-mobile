@@ -199,7 +199,7 @@ const Footer = () => {
                   className="inline-flex items-center gap-2 hover:text-orange-400 transition"
                 >
                   <YouTubeLogo className="w-5 h-3.5 shrink-0" />
-                  <span>YouTube Unboxings</span>
+                  <span>YouTube Channel</span>
                 </a>
               </li>
               <li>
