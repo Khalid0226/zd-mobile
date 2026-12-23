@@ -276,7 +276,7 @@ const Dashboard = () => {
         await Promise.all([ordersTask, customersTask, productsTask]);
         if (failedCount >= 2) {
           setErrorMsg(
-            "Dashboard ka live data load nahi ho paaya. Backend API check karein."
+            "Unable to load live dashboard data. Please check the backend API."
           );
         }
       } finally {
@@ -452,7 +452,7 @@ const Dashboard = () => {
             Dashboard Overview
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            ZD Mobile &amp; Accessories, Gomtipur — Live database metrics &amp;
+            ZD Mobile® &amp; Accessories, Gomtipur — Live database metrics &amp;
             activity
           </p>
         </div>
@@ -753,8 +753,8 @@ const Dashboard = () => {
               {categoryBreakdown.length === 0 && (
                 <p className="text-xs text-gray-500 py-6 text-center">
                   {loading
-                    ? "Category data load ho raha hai..."
-                    : "Koi product data nahi mila."}
+                    ? "Loading category data..."
+                    : "No product data available."}
                 </p>
               )}
             </div>
@@ -790,9 +790,7 @@ const Dashboard = () => {
 
         {recentOrders.length === 0 ? (
           <p className="py-8 text-center text-sm text-gray-500">
-            {loading
-              ? "Orders load ho rahe hain..."
-              : "Abhi tak koi order place nahi hua hai."}
+            {loading ? "Loading orders..." : "No orders have been placed yet."}
           </p>
         ) : (
           <div className="divide-y divide-gray-100">

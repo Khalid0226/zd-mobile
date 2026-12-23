@@ -202,12 +202,12 @@ const Customers = () => {
       if (status === 401 || status === 403) {
         setErrorMsg(
           err?.response?.data?.message ||
-            "Admin session invalid ya expire ho gaya hai. Kripya admin login karein."
+            "Admin session is invalid or has expired. Please sign in again."
         );
       } else {
         setErrorMsg(
           err?.response?.data?.message ||
-            "Customers data load nahi ho paya. Kripya admin session check karein."
+            "Unable to load customer data. Please check your admin session."
         );
       }
       setCustomers([]);
@@ -287,9 +287,10 @@ const Customers = () => {
             Customers Directory
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
-            Har customer (<code className="text-xs">role: customer</code>) ke
-            address, pincode, ordered products, delivered orders, cancelled orders
-            aur total spend ki poori detail
+            Complete details for every customer (
+            <code className="text-xs">role: customer</code>), including address,
+            pincode, ordered products, delivered orders, cancelled orders, and
+            total spend
           </p>
         </div>
 
@@ -371,8 +372,7 @@ const Customers = () => {
               Customers ({filteredCustomers.length})
             </h2>
             <p className="text-xs text-gray-500">
-              Card par click karke customer ki full profile, pincode &amp; order
-              history dekhein
+              Click a card to view full profile, pincode, and order history
             </p>
           </div>
 
@@ -396,11 +396,11 @@ const Customers = () => {
 
         {loading ? (
           <p className="py-10 text-center text-sm font-semibold text-gray-500">
-            Customers data load ho raha hai...
+            Loading customer data...
           </p>
         ) : filteredCustomers.length === 0 ? (
           <p className="py-10 text-center text-sm text-gray-500">
-            Abhi tak koi matching customer record nahi hai.
+            No matching customer records found.
           </p>
         ) : (
           <div className="space-y-3.5">
@@ -648,7 +648,7 @@ const Customers = () => {
 
                 {activeCustomer.ordersHistory.length === 0 ? (
                   <p className="text-xs text-gray-500 py-4 text-center border border-dashed border-gray-200 rounded-xl">
-                    Is customer ne abhi tak koi order place nahi kiya hai.
+                    This customer has not placed any orders yet.
                   </p>
                 ) : (
                   <div className="space-y-2.5">
