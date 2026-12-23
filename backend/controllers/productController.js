@@ -403,22 +403,36 @@ const buildProductPayload = (body = {}) => {
 // GET /api/products (Public storefront list)
 export const getProducts = async (req, res) => {
   try {
-    const { category, search } = req.query || {};
+    const { category, search, q } = req.query || {};
     const filter = {};
 
     if (category && String(category).trim() && category !== "All") {
       filter.category = String(category).trim();
     }
 
-    if (search && String(search).trim()) {
-      const safeTerm = escapeRegex(String(search).trim().slice(0, 100));
-      const safeRegex = new RegExp(safeTerm, "i");
-      filter.$or = [
-        { title: safeRegex },
-        { model: safeRegex },
-        { brand: safeRegex },
-        { processor: safeRegex },
-      ];
+    const rawSearch = String(q ?? search ?? "").trim().slice(0, 100);
+    if (rawSearch) {
+      const tokens = rawSearch
+        .toLowerCase()
+        .split(/\s+/)
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+      if (tokens.length > 0) {
+        filter.$and = tokens.map((token) => {
+          const boundaryRegex = new RegExp(
+            `(^|\\s|[^a-z0-9])${escapeRegex(token)}`,
+            "i"
+          );
+          return {
+            $or: [
+              { title: boundaryRegex },
+              { model: boundaryRegex },
+              { brand: boundaryRegex },
+            ],
+          };
+        });
+      }
     }
 
     const queryStart = Date.now();
@@ -513,14 +527,14 @@ export const createProduct = async (req, res) => {
     ) {
       return res.status(400).json({
         ok: false,
-        message: "Product Title aur Price zaroori hai.",
+        message: "Product title and price are required.",
       });
     }
 
     if (!rawPayload.image || rawPayload.images.length < 3) {
       return res.status(400).json({
         ok: false,
-        message: "Kam se kam 3 product images zaroori hain.",
+        message: "At least 3 product images are required.",
       });
     }
 
@@ -560,14 +574,14 @@ export const updateProduct = async (req, res) => {
     ) {
       return res.status(400).json({
         ok: false,
-        message: "Product Title aur Price zaroori hai.",
+        message: "Product title and price are required.",
       });
     }
 
     if (!rawPayload.image || rawPayload.images.length < 3) {
       return res.status(400).json({
         ok: false,
-        message: "Kam se kam 3 product images zaroori hain.",
+        message: "At least 3 product images are required.",
       });
     }
 
