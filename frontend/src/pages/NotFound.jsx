@@ -34,7 +34,7 @@ const NotFound = () => {
               {!logoError ? (
                 <img
                   src="/zd-logo.jpeg"
-                  alt="ZD Mobile & Accessories"
+                  alt="ZD Mobile® & Accessories"
                   onError={() => setLogoError(true)}
                   className="w-full h-full object-contain"
                 />
@@ -44,7 +44,7 @@ const NotFound = () => {
             </div>
             <div className="min-w-0">
               <p className="text-xs sm:text-sm font-black tracking-tight truncate">
-                ZD Mobile &amp; Accessories
+                ZD Mobile® &amp; Accessories
               </p>
               <p className="text-[11px] text-slate-400 inline-flex items-center gap-1">
                 <MapPin className="w-3 h-3 text-orange-400 shrink-0" />
@@ -77,14 +77,14 @@ const NotFound = () => {
 
             <h1 className="text-xl sm:text-2xl font-black text-gray-900 pt-1">
               {isAdminPath
-                ? "Admin route available nahi hai"
-                : "Yeh page yahan nahi mila"}
+                ? "Admin route not available"
+                : "This page could not be found"}
             </h1>
 
             <p className="text-xs sm:text-sm text-gray-600 max-w-md mx-auto leading-relaxed">
               {isAdminPath
-                ? "Aapne jo admin URL open kiya hai woh maujood nahi hai ya change ho gaya hai."
-                : "Lagta hai link broken hai ya galat address khul gaya hai. Neeche diye gaye options se wapas jayein."}
+                ? "The admin URL you requested does not exist or may have been moved."
+                : "The link may be broken or the address may have changed. Use the options below to continue."}
             </p>
 
             <p className="inline-block text-[11px] font-mono text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-1 max-w-full truncate">
