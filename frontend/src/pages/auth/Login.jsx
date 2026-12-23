@@ -69,7 +69,7 @@ const Login = ({ user, onAuthSuccess }) => {
     setErrorMsg("");
 
     if (!identifier.trim() || !password.trim()) {
-      setErrorMsg("Mobile / Email aur password daalo.");
+      setErrorMsg("Please enter your mobile number or email and password.");
       return;
     }
 
@@ -89,7 +89,7 @@ const Login = ({ user, onAuthSuccess }) => {
       navigate(getRedirectPath(loggedInUser), { replace: true });
     } catch (err) {
       setErrorMsg(
-        err.response?.data?.message || "Invalid mobile/email ya password."
+        err.response?.data?.message || "Invalid mobile number, email, or password."
       );
     } finally {
       setLoading(false);
@@ -103,7 +103,7 @@ const Login = ({ user, onAuthSuccess }) => {
 
     const cleanEmail = resetEmail.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setForgotError("Kripya ek valid email address daalein.");
+      setForgotError("Please enter a valid email address.");
       return;
     }
 
@@ -116,11 +116,11 @@ const Login = ({ user, onAuthSuccess }) => {
       setForgotStep("reset");
       setForgotSuccess(
         data?.message ||
-          "Aapke email par 6-digit OTP bhej diya gaya hai (10 min valid)."
+          "A 6-digit OTP has been sent to your email (valid for 10 minutes)."
       );
     } catch (err) {
       setForgotError(
-        err.response?.data?.message || "OTP bhejne mein problem aayi."
+        err.response?.data?.message || "Failed to send OTP. Please try again."
       );
     } finally {
       setForgotLoading(false);
@@ -136,17 +136,17 @@ const Login = ({ user, onAuthSuccess }) => {
     const cleanOtp = otp.trim();
 
     if (!cleanEmail || !/^\d{6}$/.test(cleanOtp)) {
-      setForgotError("Kripya 6-digit OTP daalein.");
+      setForgotError("Please enter a valid 6-digit OTP.");
       return;
     }
 
     if (newPassword.length < 6) {
-      setForgotError("Naya password kam se kam 6 characters ka hona chahiye.");
+      setForgotError("New password must be at least 6 characters long.");
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setForgotError("New password aur confirm password match nahi ho rahe.");
+      setForgotError("New password and confirm password do not match.");
       return;
     }
 
@@ -160,7 +160,7 @@ const Login = ({ user, onAuthSuccess }) => {
 
       const successText =
         data?.message ||
-        "Password successfully reset ho gaya. Ab aap login kar sakte hain.";
+        "Password reset successfully. You can now sign in.";
 
       setIdentifier(cleanEmail);
       setPassword("");
@@ -172,7 +172,7 @@ const Login = ({ user, onAuthSuccess }) => {
       setForgotSuccess(successText);
     } catch (err) {
       setForgotError(
-        err.response?.data?.message || "Password reset nahi ho paaya."
+        err.response?.data?.message || "Unable to reset password."
       );
     } finally {
       setForgotLoading(false);
@@ -185,7 +185,7 @@ const Login = ({ user, onAuthSuccess }) => {
         <div className="bg-gray-900 text-white px-6 py-5 text-center space-y-2">
           <img
             src="/zd-logo.jpeg"
-            alt="ZD Mobile & Accessories"
+            alt="ZD Mobile® & Accessories"
             className="h-12 w-auto mx-auto rounded-lg object-contain bg-orange-500"
           />
           <h1 className="text-xl font-black tracking-tight">
@@ -193,8 +193,8 @@ const Login = ({ user, onAuthSuccess }) => {
           </h1>
           <p className="text-xs text-gray-400">
             {forgotMode
-              ? "Email OTP verify karke naya password set karo"
-              : "Gomtipur pickup & Ahmedabad delivery orders manage karo"}
+              ? "Verify the email OTP to set a new password"
+              : "Manage your Gomtipur pickup and Ahmedabad delivery orders"}
           </p>
         </div>
 
@@ -265,7 +265,7 @@ const Login = ({ user, onAuthSuccess }) => {
             </button>
 
             <p className="text-center text-xs text-gray-500 pt-1">
-              New to ZD Mobile?{" "}
+              New to ZD Mobile®?{" "}
               <Link
                 to="/register"
                 className="text-orange-600 font-bold hover:underline"
@@ -276,7 +276,7 @@ const Login = ({ user, onAuthSuccess }) => {
 
             <div className="mt-4 pt-3.5 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[11px] text-gray-500">
               <ShieldCheck className="w-4 h-4 text-orange-600 shrink-0" />
-              <span>ZD Mobile &amp; Accessories • Gomtipur, Ahmedabad</span>
+              <span>ZD Mobile® &amp; Accessories • Gomtipur, Ahmedabad</span>
             </div>
           </form>
         ) : (
@@ -441,7 +441,7 @@ const Login = ({ user, onAuthSuccess }) => {
 
             <div className="mt-3 pt-3 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[11px] text-gray-500">
               <ShieldCheck className="w-4 h-4 text-orange-600 shrink-0" />
-              <span>ZD Mobile &amp; Accessories • Gomtipur, Ahmedabad</span>
+              <span>ZD Mobile® &amp; Accessories • Gomtipur, Ahmedabad</span>
             </div>
           </div>
         )}

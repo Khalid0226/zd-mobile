@@ -18,12 +18,12 @@ const Register = ({ onAuthSuccess }) => {
     setErrorMsg("");
 
     if (!name.trim() || !phone.trim() || !password.trim()) {
-      setErrorMsg("Full name, mobile number aur password zaroori hai.");
+      setErrorMsg("Full name, mobile number, and password are required.");
       return;
     }
 
     if (password.length < 6) {
-      setErrorMsg("Password kam se kam 6 characters ka hona chahiye.");
+      setErrorMsg("Password must be at least 6 characters long.");
       return;
     }
 
@@ -45,7 +45,7 @@ const Register = ({ onAuthSuccess }) => {
       navigate("/shop");
     } catch (err) {
       setErrorMsg(
-        err.response?.data?.message || "Account create nahi ho paya."
+        err.response?.data?.message || "Unable to create account. Please try again."
       );
     } finally {
       setLoading(false);
@@ -58,14 +58,14 @@ const Register = ({ onAuthSuccess }) => {
         <div className="bg-gray-900 text-white px-6 py-5 text-center space-y-2">
           <img
             src="/zd-logo.jpeg"
-            alt="ZD Mobile & Accessories"
+            alt="ZD Mobile® & Accessories"
             className="h-12 w-auto mx-auto rounded-lg object-contain bg-orange-500"
           />
           <h1 className="text-xl font-black tracking-tight">
             Create Customer Account
           </h1>
           <p className="text-xs text-gray-400">
-            Fast checkout, Gomtipur pickup &amp; order tracking ke liye join karo
+            Join for fast checkout, Gomtipur pickup, and order tracking
           </p>
         </div>
 
@@ -176,7 +176,7 @@ const Register = ({ onAuthSuccess }) => {
 
           <div className="mt-4 pt-3.5 border-t border-gray-100 flex items-center justify-center gap-1.5 text-[11px] text-gray-500">
             <ShieldCheck className="w-4 h-4 text-orange-600 shrink-0" />
-            <span>ZD Mobile &amp; Accessories • Gomtipur, Ahmedabad</span>
+            <span>ZD Mobile® &amp; Accessories • Gomtipur, Ahmedabad</span>
           </div>
         </form>
       </div>
