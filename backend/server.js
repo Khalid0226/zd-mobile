@@ -42,27 +42,43 @@ app.use("/api/products", (req, res, next) => {
   next();
 });
 
-const envOrigins = String(process.env.CLIENT_URL || "")
+const rawEnvOrigins = [
+  process.env.CLIENT_URL || "",
+  process.env.CORS_ORIGIN || "",
+].join(",");
+
+const envOrigins = rawEnvOrigins
   .split(",")
   .map((o) => o.trim().replace(/\/+$/, ""))
   .filter(Boolean);
 
 const allowedOrigins = Array.from(
-  new Set([...envOrigins, "http://localhost:5173", "http://127.0.0.1:5173"])
+  new Set([
+    "https://zdmobile.co",
+    "https://www.zdmobile.co",
+    "https://zd-mobiles.vercel.app",
+    ...envOrigins,
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+  ])
 );
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      const cleanOrigin = String(origin || "").replace(/\/+$/, "");
-      if (!origin || allowedOrigins.includes(cleanOrigin)) {
-        return callback(null, true);
-      }
-      return callback(new Error("Not allowed by CORS"));
-    },
-    credentials: true,
-  })
-);
+const corsOptions = {
+  origin: (origin, callback) => {
+    const cleanOrigin = String(origin || "").replace(/\/+$/, "");
+    if (!origin || allowedOrigins.includes(cleanOrigin)) {
+      return callback(null, true);
+    }
+    return callback(new Error("Not allowed by CORS"));
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  optionsSuccessStatus: 204,
+};
+
+app.use(cors(corsOptions));
+app.options(/.*/, cors(corsOptions));
 
 app.use(express.json({ limit: "15mb" }));
 app.use(express.urlencoded({ extended: true, limit: "15mb" }));
