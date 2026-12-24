@@ -760,7 +760,7 @@ const buildInvoiceHtml = (order, meta) => {
   const paymentLabel = formatPaymentMode(order);
 
   const sellerLogoHtml = SELLER.logoUrl
-    ? `<img src="${escapeHtml(SELLER.logoUrl)}" alt="${escapeHtml(SELLER.name)}" style="max-height:46px;max-width:120px;object-fit:contain;display:block;margin-bottom:6px;" />`
+    ? `<img src="${escapeHtml(SELLER.logoUrl)}" alt="${escapeHtml(SELLER.name)}" width="85" height="51" style="display:block;width:85px;height:51px;object-fit:contain;border:0;margin-bottom:6px;" />`
     : "";
 
   const itemRowsHtml = rows
