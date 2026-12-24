@@ -1,5 +1,13 @@
 const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
 
+const escapeHtml = (val = "") =>
+  String(val ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
 export const sendOtpEmail = async ({ toEmail, toName = "Customer", otp }) => {
   const apiKey = String(process.env.BREVO_API_KEY || "").trim();
   const senderEmail = String(
@@ -16,23 +24,27 @@ export const sendOtpEmail = async ({ toEmail, toName = "Customer", otp }) => {
     throw new Error("BREVO_SENDER_EMAIL is missing in environment variables.");
   }
 
+  const safeName = escapeHtml(toName || "Customer");
+  const safeSender = escapeHtml(senderName);
+  const safeOtp = escapeHtml(otp);
+
   const htmlContent = `
     <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e5e7eb; border-radius: 12px; color: #111827;">
       <div style="font-size: 12px; font-weight: 700; color: #ea580c; text-transform: uppercase; letter-spacing: 0.05em;">
-        ${senderName} • Password Reset
+        ${safeSender} &bull; Password Reset
       </div>
       <h2 style="margin: 8px 0 12px; font-size: 20px;">Password Reset OTP</h2>
       <p style="margin: 0 0 16px; font-size: 14px; color: #374151;">
-        Namaste ${toName || "Customer"}, apne account ka password reset karne ke liye niche diya gaya 6-digit OTP use karein:
+        Hello ${safeName}, please use the 6-digit one-time password (OTP) below to reset your account password:
       </p>
       <div style="background: #fff7ed; border: 1px dashed #f97316; border-radius: 10px; padding: 14px; text-align: center; margin: 16px 0;">
-        <span style="font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #c2410c;">${otp}</span>
+        <span style="font-size: 28px; font-weight: 800; letter-spacing: 6px; color: #c2410c;">${safeOtp}</span>
       </div>
       <p style="margin: 0 0 8px; font-size: 13px; color: #4b5563;">
-        Yeh OTP <strong>10 minutes</strong> tak valid hai.
+        This OTP is valid for <strong>10 minutes</strong>.
       </p>
       <p style="margin: 0; font-size: 12px; color: #6b7280;">
-        Agar aapne yeh request nahi ki hai, toh is email ko ignore karein — aapka password safe hai.
+        If you did not request a password reset, you can safely ignore this email; your password remains unchanged.
       </p>
     </div>
   `;
