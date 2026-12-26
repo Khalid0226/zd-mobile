@@ -134,7 +134,7 @@ const Navbar = ({ cartCount = 0, user = null }) => {
   const categories = [
     "All",
     "Smartphones",
-    "Covers & Cases",
+    "Accessories",
     "Chargers & Cables",
     "Earbuds & Audio",
     "Smartwatches",
@@ -166,9 +166,11 @@ const Navbar = ({ cartCount = 0, user = null }) => {
   const isShopPage = currentPath === "/shop";
   const isHotDealsActive = isShopPage && !activeCategory;
   const isSmartphonesActive = isShopPage && activeCategory === "smartphones";
-  const isCoversActive =
+  const isAccessoriesActive =
     isShopPage &&
-    (activeCategory === "covers & cases" || activeCategory.includes("cover"));
+    (activeCategory === "accessories" ||
+      activeCategory.includes("accessor") ||
+      activeCategory.includes("cover"));
   const isChargersActive =
     isShopPage &&
     (activeCategory === "chargers & cables" ||
@@ -193,9 +195,9 @@ const Navbar = ({ cartCount = 0, user = null }) => {
       baseWeight: "",
     },
     {
-      label: "Trendy Covers",
-      to: "/shop?category=Covers & Cases",
-      isActive: isCoversActive,
+      label: "Accessories",
+      to: "/shop?category=Accessories",
+      isActive: isAccessoriesActive,
       baseWeight: "",
     },
     {
@@ -283,7 +285,7 @@ const Navbar = ({ cartCount = 0, user = null }) => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search iPhone, Samsung, Fast Chargers, Covers..."
+                placeholder="Search iPhone, Samsung, Fast Chargers, Accessories..."
                 className="flex-1 px-3 text-sm text-gray-900 outline-none"
               />
 
@@ -347,7 +349,7 @@ const Navbar = ({ cartCount = 0, user = null }) => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search mobiles, covers, chargers..."
+              placeholder="Search mobiles, accessories, chargers..."
               className="flex-1 px-3 text-sm text-gray-900 outline-none"
             />
             <button
@@ -469,12 +471,12 @@ const Navbar = ({ cartCount = 0, user = null }) => {
                     Smartphones
                   </Link>
                   <Link
-                    to="/shop?category=Covers & Cases"
+                    to="/shop?category=Accessories"
                     onClick={() => setMobileMenuOpen(false)}
                     className="flex items-center gap-2 hover:text-orange-600"
                   >
-                    <ShieldCheck className="w-4 h-4 text-orange-500" /> Covers
-                    &amp; Tempered Glass
+                    <ShieldCheck className="w-4 h-4 text-orange-500" />{" "}
+                    Accessories &amp; Tempered Glass
                   </Link>
                   <Link
                     to="/shop?category=Earbuds & Audio"
