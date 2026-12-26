@@ -5,8 +5,9 @@ const clamp = (val, min, max) => Math.min(Math.max(val, min), max);
 const getDistance = (t1, t2) =>
   Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
 
-const DOUBLE_TAP_DELAY = 320;
+const DOUBLE_TAP_DELAY = 300;
 const TAP_MOVE_THRESHOLD = 12;
+const DOUBLE_TAP_ZOOM_SCALE = 2.2;
 
 export default function ImageLightboxModal({
   images = [],
@@ -23,10 +24,13 @@ export default function ImageLightboxModal({
 
   const scaleRef = useRef(1);
   const offsetRef = useRef({ x: 0, y: 0 });
+  const stageRef = useRef(null);
+  const imgRef = useRef(null);
+
   const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
-  const pointersRef = useRef(new Map());
-  const gestureRef = useRef({
-    mode: null, // "pan" | "swipe" | "pinch"
+  const suppressMouseDblClickUntilRef = useRef(0);
+  const touchStateRef = useRef({
+    mode: null, // "swipe" | "pan" | "pinch"
     startX: 0,
     startY: 0,
     originX: 0,
@@ -34,6 +38,7 @@ export default function ImageLightboxModal({
     startDist: 0,
     startScale: 1,
     moved: false,
+    hadMultiTouch: false,
   });
 
   useEffect(() => {
@@ -50,6 +55,25 @@ export default function ImageLightboxModal({
     lastTapRef.current = { time: 0, x: 0, y: 0 };
     setScale(1);
     setOffset({ x: 0, y: 0 });
+  }, []);
+
+  const getPanBounds = useCallback((targetScale) => {
+    if (targetScale <= 1) return { maxX: 0, maxY: 0 };
+    const stageRect = stageRef.current?.getBoundingClientRect();
+    const imgRect = imgRef.current?.getBoundingClientRect();
+    const baseW =
+      imgRect && scaleRef.current > 0
+        ? imgRect.width / scaleRef.current
+        : stageRect?.width || 360;
+    const baseH =
+      imgRect && scaleRef.current > 0
+        ? imgRect.height / scaleRef.current
+        : stageRect?.height || 360;
+
+    return {
+      maxX: Math.max(80, (baseW * (targetScale - 1)) / 2),
+      maxY: Math.max(80, (baseH * (targetScale - 1)) / 2),
+    };
   }, []);
 
   useEffect(() => {
@@ -94,23 +118,23 @@ export default function ImageLightboxModal({
     resetTransform();
   };
 
-  const toggleZoom = (clientX, clientY) => {
-    if (scaleRef.current > 1) {
+  const toggleZoomAtPoint = (clientX, clientY) => {
+    if (scaleRef.current > 1.01) {
       resetTransform();
       return;
     }
 
-    const nextScale = 2.2;
-    const rect = gestureRef.current.stageRect;
+    const nextScale = DOUBLE_TAP_ZOOM_SCALE;
+    const stageRect = stageRef.current?.getBoundingClientRect();
     let nextOffset = { x: 0, y: 0 };
 
-    if (rect && typeof clientX === "number" && typeof clientY === "number") {
-      const centerX = rect.left + rect.width / 2;
-      const centerY = rect.top + rect.height / 2;
-      const maxPan = (nextScale - 1) * 140;
+    if (stageRect && typeof clientX === "number" && typeof clientY === "number") {
+      const centerX = stageRect.left + stageRect.width / 2;
+      const centerY = stageRect.top + stageRect.height / 2;
+      const { maxX, maxY } = getPanBounds(nextScale);
       nextOffset = {
-        x: clamp((centerX - clientX) * 0.65, -maxPan, maxPan),
-        y: clamp((centerY - clientY) * 0.65, -maxPan, maxPan),
+        x: clamp((centerX - clientX) * (nextScale - 1), -maxX, maxX),
+        y: clamp((centerY - clientY) * (nextScale - 1), -maxY, maxY),
       };
     }
 
@@ -120,157 +144,171 @@ export default function ImageLightboxModal({
     setOffset(nextOffset);
   };
 
-  const startPinchFromPointers = (stageRect) => {
-    const pts = Array.from(pointersRef.current.values());
-    if (pts.length < 2) return;
-    const dist = getDistance(pts[0], pts[1]);
-    gestureRef.current = {
-      mode: "pinch",
-      startDist: dist,
-      startScale: scaleRef.current,
-      startX: 0,
-      startY: 0,
-      originX: offsetRef.current.x,
-      originY: offsetRef.current.y,
-      moved: true,
-      stageRect,
-    };
-    lastTapRef.current = { time: 0, x: 0, y: 0 };
-    setIsInteracting(true);
-  };
+  const handleTouchStart = (e) => {
+    suppressMouseDblClickUntilRef.current = Date.now() + 700;
 
-  const handlePointerDown = (e) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    const stageRect = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    pointersRef.current.set(e.pointerId, {
-      clientX: e.clientX,
-      clientY: e.clientY,
-    });
-
-    if (pointersRef.current.size >= 2) {
-      startPinchFromPointers(stageRect);
+    if (e.touches.length >= 2) {
+      const dist = getDistance(e.touches[0], e.touches[1]);
+      touchStateRef.current = {
+        mode: "pinch",
+        startX: 0,
+        startY: 0,
+        originX: offsetRef.current.x,
+        originY: offsetRef.current.y,
+        startDist: dist,
+        startScale: scaleRef.current,
+        moved: true,
+        hadMultiTouch: true,
+      };
+      lastTapRef.current = { time: 0, x: 0, y: 0 };
+      setIsInteracting(true);
       return;
     }
 
-    const currentScale = scaleRef.current;
-    gestureRef.current = {
-      mode: currentScale > 1 ? "pan" : "swipe",
-      startX: e.clientX,
-      startY: e.clientY,
-      originX: offsetRef.current.x,
-      originY: offsetRef.current.y,
-      startDist: 0,
-      startScale: currentScale,
-      moved: false,
-      stageRect,
-    };
-    setIsInteracting(true);
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      const currentScale = scaleRef.current;
+      touchStateRef.current = {
+        mode: currentScale > 1.01 ? "pan" : "swipe",
+        startX: t.clientX,
+        startY: t.clientY,
+        originX: offsetRef.current.x,
+        originY: offsetRef.current.y,
+        startDist: 0,
+        startScale: currentScale,
+        moved: false,
+        hadMultiTouch: false,
+      };
+      setIsInteracting(true);
+    }
   };
 
-  const handlePointerMove = (e) => {
-    if (!pointersRef.current.has(e.pointerId)) return;
-    pointersRef.current.set(e.pointerId, {
-      clientX: e.clientX,
-      clientY: e.clientY,
-    });
+  const handleTouchMove = (e) => {
+    const s = touchStateRef.current;
 
-    const g = gestureRef.current;
-
-    if (pointersRef.current.size >= 2) {
-      if (g.mode !== "pinch") {
-        startPinchFromPointers(
-          g.stageRect || e.currentTarget.getBoundingClientRect()
-        );
+    if (e.touches.length >= 2) {
+      e.preventDefault();
+      const dist = getDistance(e.touches[0], e.touches[1]);
+      if (s.mode !== "pinch" || s.startDist <= 0) {
+        touchStateRef.current = {
+          ...s,
+          mode: "pinch",
+          startDist: dist,
+          startScale: scaleRef.current,
+          originX: offsetRef.current.x,
+          originY: offsetRef.current.y,
+          moved: true,
+          hadMultiTouch: true,
+        };
         return;
       }
-      const pts = Array.from(pointersRef.current.values());
-      const dist = getDistance(pts[0], pts[1]);
-      if (g.startDist > 0) {
-        const nextScale = clamp(
-          Number(((dist / g.startDist) * g.startScale).toFixed(2)),
-          1,
-          3.5
-        );
-        scaleRef.current = nextScale;
-        setScale(nextScale);
-        if (nextScale === 1) {
-          offsetRef.current = { x: 0, y: 0 };
-          setOffset({ x: 0, y: 0 });
-        }
-      }
+
+      const nextScale = clamp(
+        Number(((dist / s.startDist) * s.startScale).toFixed(2)),
+        1,
+        3.5
+      );
+      const { maxX, maxY } = getPanBounds(nextScale);
+      const clampedOffset =
+        nextScale <= 1
+          ? { x: 0, y: 0 }
+          : {
+              x: clamp(offsetRef.current.x, -maxX, maxX),
+              y: clamp(offsetRef.current.y, -maxY, maxY),
+            };
+
+      scaleRef.current = nextScale;
+      offsetRef.current = clampedOffset;
+      setScale(nextScale);
+      setOffset(clampedOffset);
       return;
     }
 
-    const dx = e.clientX - g.startX;
-    const dy = e.clientY - g.startY;
-    if (Math.hypot(dx, dy) > TAP_MOVE_THRESHOLD) {
-      g.moved = true;
-    }
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      const dx = t.clientX - s.startX;
+      const dy = t.clientY - s.startY;
 
-    if (g.mode === "pan" && scaleRef.current > 1) {
-      const maxPan = (scaleRef.current - 1) * 140;
-      const nextOffset = {
-        x: clamp(g.originX + dx, -maxPan, maxPan),
-        y: clamp(g.originY + dy, -maxPan, maxPan),
-      };
-      offsetRef.current = nextOffset;
-      setOffset(nextOffset);
+      if (Math.hypot(dx, dy) > TAP_MOVE_THRESHOLD) {
+        s.moved = true;
+      }
+
+      if (s.mode === "pan" && scaleRef.current > 1.01) {
+        e.preventDefault();
+        const { maxX, maxY } = getPanBounds(scaleRef.current);
+        const nextOffset = {
+          x: clamp(s.originX + dx, -maxX, maxX),
+          y: clamp(s.originY + dy, -maxY, maxY),
+        };
+        offsetRef.current = nextOffset;
+        setOffset(nextOffset);
+      }
     }
   };
 
-  const finishPointer = (e, allowTapCheck) => {
-    const g = gestureRef.current;
-    const wasPinch = g.mode === "pinch";
-    const dx = e.clientX - g.startX;
+  const handleTouchEnd = (e) => {
+    const s = touchStateRef.current;
+    const touch = e.changedTouches?.[0];
 
-    pointersRef.current.delete(e.pointerId);
-
-    if (pointersRef.current.size === 1 && wasPinch) {
-      const remaining = Array.from(pointersRef.current.values())[0];
-      gestureRef.current = {
-        mode: scaleRef.current > 1 ? "pan" : "swipe",
+    if (e.touches.length === 1 && s.mode === "pinch") {
+      const remaining = e.touches[0];
+      touchStateRef.current = {
+        ...s,
+        mode: scaleRef.current > 1.01 ? "pan" : "swipe",
         startX: remaining.clientX,
         startY: remaining.clientY,
         originX: offsetRef.current.x,
         originY: offsetRef.current.y,
-        startDist: 0,
-        startScale: scaleRef.current,
         moved: true,
-        stageRect: g.stageRect,
       };
       return;
     }
 
-    if (pointersRef.current.size === 0) {
-      setIsInteracting(false);
+    if (e.touches.length > 0) return;
+
+    setIsInteracting(false);
+    suppressMouseDblClickUntilRef.current = Date.now() + 700;
+
+    if (s.mode === "pinch" || s.hadMultiTouch) {
+      if (scaleRef.current <= 1.05) {
+        resetTransform();
+      }
+      touchStateRef.current.mode = null;
+      return;
     }
 
-    if (!allowTapCheck || wasPinch) return;
-
-    if (g.mode === "swipe" && scaleRef.current === 1 && g.moved) {
-      if (Math.abs(dx) > 55 && safeImages.length > 1) {
+    if (s.mode === "swipe" && scaleRef.current <= 1.01 && touch && s.moved) {
+      const dx = touch.clientX - s.startX;
+      const dy = touch.clientY - s.startY;
+      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) && safeImages.length > 1) {
         selectIndex(activeIndex + (dx < 0 ? 1 : -1));
-        gestureRef.current.mode = null;
+        touchStateRef.current.mode = null;
         return;
       }
     }
 
-    if (!g.moved && pointersRef.current.size === 0) {
+    if (!s.moved && touch) {
       const now = Date.now();
       const prev = lastTapRef.current;
-      const isCloseInTime = prev.time > 0 && now - prev.time < DOUBLE_TAP_DELAY;
-      const isCloseInSpace = Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 42;
+      const isDoubleTap =
+        prev.time > 0 &&
+        now - prev.time <= DOUBLE_TAP_DELAY &&
+        Math.hypot(touch.clientX - prev.x, touch.clientY - prev.y) <= 48;
 
-      if (isCloseInTime && isCloseInSpace) {
+      if (isDoubleTap) {
         lastTapRef.current = { time: 0, x: 0, y: 0 };
-        toggleZoom(e.clientX, e.clientY);
+        toggleZoomAtPoint(touch.clientX, touch.clientY);
       } else {
-        lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
+        lastTapRef.current = { time: now, x: touch.clientX, y: touch.clientY };
       }
     }
 
-    gestureRef.current.mode = null;
+    touchStateRef.current.mode = null;
+  };
+
+  const handleDoubleClick = (e) => {
+    if (Date.now() < suppressMouseDblClickUntilRef.current) return;
+    toggleZoomAtPoint(e.clientX, e.clientY);
   };
 
   return (
@@ -290,18 +328,18 @@ export default function ImageLightboxModal({
       </button>
 
       <div
+        ref={stageRef}
         className="relative flex-1 flex items-center justify-center overflow-hidden p-4 touch-none"
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={(e) => finishPointer(e, true)}
-        onPointerCancel={(e) => finishPointer(e, false)}
-        onDoubleClick={(e) => toggleZoom(e.clientX, e.clientY)}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        onDoubleClick={handleDoubleClick}
       >
-        {safeImages.length > 1 && scale === 1 && (
+        {safeImages.length > 1 && scale <= 1.01 && (
           <>
             <button
               type="button"
-              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 selectIndex(activeIndex - 1);
@@ -313,7 +351,6 @@ export default function ImageLightboxModal({
             </button>
             <button
               type="button"
-              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 selectIndex(activeIndex + 1);
@@ -327,6 +364,7 @@ export default function ImageLightboxModal({
         )}
 
         <img
+          ref={imgRef}
           src={currentSrc}
           alt={`${title} - view ${activeIndex + 1}`}
           draggable={false}
