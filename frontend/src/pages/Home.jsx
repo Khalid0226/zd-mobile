@@ -50,8 +50,11 @@ const CATEGORY_MATCHERS = {
     cat.includes("smartwatch") || cat.includes("watch") || cat.includes("band"),
   chargers: (cat) =>
     cat.includes("charger") || cat.includes("cable") || cat.includes("power"),
-  covers: (cat) =>
-    cat.includes("cover") || cat.includes("case") || cat.includes("tempered"),
+  accessories: (cat) =>
+    cat.includes("accessor") ||
+    cat.includes("cover") ||
+    cat.includes("case") ||
+    cat.includes("tempered"),
 };
 
 const TITLE_FALLBACKS = {
@@ -64,8 +67,10 @@ const TITLE_FALLBACKS = {
   smartwatch: (title) => /\b(smartwatch|watch|band)\b/i.test(title),
   chargers: (title) =>
     /\b(charger|cable|power\s*bank|adapter)\b/i.test(title),
-  covers: (title) =>
-    /\b(cover|case|tempered|glass|screen\s*guard)\b/i.test(title),
+  accessories: (title) =>
+    /\b(accessor(y|ies)|cover|case|tempered|glass|screen\s*guard|stand|holder|mount)\b/i.test(
+      title
+    ),
 };
 
 const slides = [
@@ -125,7 +130,7 @@ const categoryFilters = [
   { label: "Earbuds", value: "Earbuds" },
   { label: "Smartwatch", value: "Smartwatch" },
   { label: "Chargers", value: "Chargers" },
-  { label: "Covers", value: "Covers" },
+  { label: "Accessories", value: "Accessories" },
 ];
 
 const Home = ({ onAddToCart }) => {
