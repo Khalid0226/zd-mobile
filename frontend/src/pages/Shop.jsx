@@ -91,7 +91,13 @@ const getCanonicalCategoryKey = (rawCat = "") => {
   const val = normalizeText(rawCat);
   if (!val || val === "all") return "all";
   if (val.includes("smartphone")) return "smartphones";
-  if (val.includes("cover") || val.includes("case")) return "covers & cases";
+  if (
+    val.includes("accessor") ||
+    val.includes("cover") ||
+    val.includes("case")
+  ) {
+    return "accessories";
+  }
   if (val.includes("charger") || val.includes("cable")) {
     return "chargers & cables";
   }
@@ -170,7 +176,7 @@ const Shop = ({ onAddToCart }) => {
     const preferredLabels = [
       "All",
       "Smartphones",
-      "Trendy Back Covers",
+      "Accessories",
       "Fast Chargers & Cables",
       "Earbuds & Audio",
     ];
@@ -366,7 +372,7 @@ const Shop = ({ onAddToCart }) => {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search phone, cover, charger..."
+                  placeholder="Search phone, accessories, charger..."
                   className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-orange-500"
                 />
                 {searchQuery && (
