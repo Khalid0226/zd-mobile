@@ -1270,10 +1270,10 @@ const AddProduct = () => {
                   className="w-full h-10 border border-gray-300 rounded-xl px-3.5 text-sm text-gray-900 bg-white outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition"
                 >
                   <option value="Smartphones">Smartphones</option>
-                  <option value="Accessories">Accessories</option>
                   <option value="Chargers & Cables">Chargers &amp; Cables</option>
                   <option value="Earbuds & Audio">Earbuds &amp; Audio</option>
                   <option value="Smartwatches">Smartwatches</option>
+                  <option value="Accessories">Accessories</option>
                   {/* <option value="Drones">Drones</option> */}
                 </select>
               </div>
