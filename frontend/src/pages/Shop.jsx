@@ -6,6 +6,11 @@ import {
   X,
   AlertCircle,
   RefreshCw,
+  RotateCcw,
+  PackageSearch,
+  ShieldCheck,
+  Sparkles,
+  ArrowRight,
 } from "lucide-react";
 import api from "../api/axios";
 import { categoriesData } from "../data/mockProducts";
@@ -257,6 +262,16 @@ const Shop = ({ onAddToCart }) => {
   };
 
   const activeCategoryKey = getCanonicalCategoryKey(selectedCategory);
+  const hasCategoryFilter = activeCategoryKey !== "all";
+  const hasBrandFilter = normalizeText(selectedBrand) !== "all";
+  const hasSearchFilter = Boolean(searchQuery.trim());
+  const hasActiveFilters =
+    hasCategoryFilter || hasBrandFilter || hasSearchFilter;
+
+  const quickCategories = useMemo(
+    () => categoryList.filter((cat) => getCanonicalCategoryKey(cat) !== "all"),
+    [categoryList]
+  );
 
   const FilterSidebarContent = () => (
     <div className="space-y-6">
@@ -355,8 +370,18 @@ const Shop = ({ onAddToCart }) => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search phone, cover, charger..."
-                  className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-orange-500"
+                  className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm border border-gray-300 rounded-lg focus:outline-none focus:border-orange-500"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear search"
+                    className="text-gray-400 hover:text-gray-700 absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               {/* Sort Dropdown */}
@@ -382,6 +407,56 @@ const Shop = ({ onAddToCart }) => {
               </button>
             </div>
           </div>
+
+          {/* Amazon-style Active Filter Strip */}
+          {hasActiveFilters && !loading && (
+            <div className="mt-4 pt-3.5 border-t border-gray-100 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mr-1">
+                Active Filters:
+              </span>
+
+              {hasCategoryFilter && (
+                <button
+                  type="button"
+                  onClick={() => updateCategory("All")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-orange-50 border border-orange-200 px-3 py-1 text-xs font-semibold text-orange-700 hover:bg-orange-100 transition cursor-pointer"
+                >
+                  Category: {selectedCategory}
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {hasBrandFilter && (
+                <button
+                  type="button"
+                  onClick={() => updateBrand("All")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-gray-100 border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-800 hover:bg-gray-200 transition cursor-pointer"
+                >
+                  Brand: {selectedBrand}
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {hasSearchFilter && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-gray-100 border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-800 hover:bg-gray-200 transition cursor-pointer"
+                >
+                  Search: &ldquo;{searchQuery.trim()}&rdquo;
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="ml-auto text-xs font-bold text-[#007185] hover:text-orange-600 hover:underline cursor-pointer"
+              >
+                Clear all
+              </button>
+            </div>
+          )}
         </div>
 
         {errorMsg && (
@@ -430,35 +505,110 @@ const Shop = ({ onAddToCart }) => {
                 ))}
               </div>
             ) : (
-              <div className="bg-white rounded-xl border border-gray-200 p-10 text-center space-y-3">
-                <p className="text-base font-bold text-gray-800">
-                  {products.length === 0
-                    ? "No products have been added to the database yet"
-                    : "No products match the selected filters"}
-                </p>
-                <p className="text-xs sm:text-sm text-gray-500">
-                  {products.length === 0
-                    ? "Please add a new product from the admin panel, or try refreshing / checking the Network tab."
-                    : "Try a different keyword or reset the filters."}
-                </p>
-                <div className="flex items-center justify-center gap-2.5 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => loadLiveProducts({ showSpinner: true })}
-                    className="inline-flex items-center gap-1.5 bg-gray-900 hover:bg-gray-800 text-white text-xs sm:text-sm font-bold px-4 py-2.5 rounded-lg cursor-pointer"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Refresh from DB
-                  </button>
-                  {products.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleResetFilters}
-                      className="bg-orange-500 hover:bg-orange-600 text-white text-xs sm:text-sm font-bold px-5 py-2.5 rounded-lg cursor-pointer"
-                    >
-                      Show All Products
-                    </button>
-                  )}
+              /* Amazon-style Pro Empty / No-Match Panel */
+              <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
+                <div className="bg-gradient-to-r from-[#131921] via-[#1f2937] to-[#232f3e] px-6 py-4 text-white flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-orange-500/20 border border-orange-400/40 text-orange-400">
+                      <PackageSearch className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-orange-400">
+                        ZD Mobile® Catalog Status
+                      </p>
+                      <p className="text-xs text-gray-200">
+                        {products.length === 0
+                          ? "Inventory feed returned 0 live items"
+                          : "No matching SKUs in current filter view"}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold text-gray-100">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    Live Sync Ready
+                  </span>
+                </div>
+
+                <div className="p-6 sm:p-10 grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+                  <div className="md:col-span-7 space-y-4">
+                    <h2 className="text-xl sm:text-2xl font-black text-gray-900 tracking-tight">
+                      {products.length === 0
+                        ? "No products have been added to the database yet"
+                        : "No products match the selected filters"}
+                    </h2>
+
+                    <p className="text-sm text-gray-600 leading-relaxed">
+                      {products.length === 0
+                        ? "Add products from the Admin Dashboard or sync again from the backend API to populate this storefront."
+                        : "Try removing one of the active filters, searching by model or brand, or switching to another ZD Mobile® category."}
+                    </p>
+
+                    {hasActiveFilters && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {hasCategoryFilter && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-orange-50 border border-orange-200 px-2.5 py-1 text-xs font-semibold text-orange-700">
+                            Category: {selectedCategory}
+                          </span>
+                        )}
+                        {hasBrandFilter && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 border border-gray-200 px-2.5 py-1 text-xs font-semibold text-gray-700">
+                            Brand: {selectedBrand}
+                          </span>
+                        )}
+                        {hasSearchFilter && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 border border-gray-200 px-2.5 py-1 text-xs font-semibold text-gray-700">
+                            Keyword: &ldquo;{searchQuery.trim()}&rdquo;
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-3 pt-2">
+                      {products.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleResetFilters}
+                          className="inline-flex items-center gap-2 bg-[#ff9900] hover:bg-[#f08804] text-[#111827] text-xs sm:text-sm font-extrabold px-5 py-2.5 rounded-lg shadow-2xs transition cursor-pointer"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                          Show All Products
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => loadLiveProducts({ showSpinner: true })}
+                        className="inline-flex items-center gap-2 bg-white hover:bg-gray-50 text-gray-900 border border-gray-300 text-xs sm:text-sm font-bold px-4 py-2.5 rounded-lg transition cursor-pointer"
+                      >
+                        <RefreshCw className="w-4 h-4 text-gray-700" />
+                        Refresh from DB
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Quick Category Discovery Box */}
+                  <div className="md:col-span-5 bg-gray-50 border border-gray-200 rounded-xl p-4 sm:p-5 space-y-3">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-gray-800">
+                      <Sparkles className="w-3.5 h-3.5 text-orange-500" />
+                      Browse Storefront Departments
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      Jump directly to available departments in Gomtipur,
+                      Ahmedabad:
+                    </p>
+                    <div className="grid grid-cols-1 gap-2">
+                      {quickCategories.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => updateCategory(cat)}
+                          className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-white border border-gray-200 text-left text-xs sm:text-sm font-semibold text-gray-800 hover:border-orange-400 hover:text-orange-600 transition cursor-pointer"
+                        >
+                          <span>{cat}</span>
+                          <ArrowRight className="w-4 h-4 text-gray-400" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
