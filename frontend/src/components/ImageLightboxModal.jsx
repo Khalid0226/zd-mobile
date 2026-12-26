@@ -1,12 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import {
-  X,
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
-  ChevronLeft,
-  ChevronRight,
-} from "lucide-react";
+import { X, ChevronLeft, ChevronRight } from "lucide-react";
 
 const clamp = (val, min, max) => Math.min(Math.max(val, min), max);
 const getDistance = (t1, t2) =>
@@ -24,7 +17,7 @@ export default function ImageLightboxModal({
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
 
-  const lastTapRef = useRef(0);
+  const lastTouchTapRef = useRef(0);
   const gestureRef = useRef({
     mode: null,
     startX: 0,
@@ -33,6 +26,7 @@ export default function ImageLightboxModal({
     originY: 0,
     startDist: 0,
     startScale: 1,
+    moved: false,
   });
 
   const resetTransform = useCallback(() => {
@@ -82,25 +76,11 @@ export default function ImageLightboxModal({
     resetTransform();
   };
 
-  const handleZoomStep = (delta) => {
-    setScale((prev) => {
-      const next = clamp(Number((prev + delta).toFixed(2)), 1, 3.5);
-      if (next === 1) setOffset({ x: 0, y: 0 });
-      return next;
-    });
-  };
-
-  const handleDoubleTapOrClick = (e) => {
-    const now = Date.now();
-    const isDouble = now - lastTapRef.current < 280;
-    lastTapRef.current = now;
-
-    if (e.type === "dblclick" || isDouble) {
-      if (scale > 1) {
-        resetTransform();
-      } else {
-        setScale(2.2);
-      }
+  const toggleDoubleTapZoom = () => {
+    if (scale > 1) {
+      resetTransform();
+    } else {
+      setScale(2.2);
     }
   };
 
@@ -115,6 +95,7 @@ export default function ImageLightboxModal({
         startY: 0,
         originX: offset.x,
         originY: offset.y,
+        moved: true,
       };
       return;
     }
@@ -129,6 +110,7 @@ export default function ImageLightboxModal({
         originY: offset.y,
         startDist: 0,
         startScale: scale,
+        moved: false,
       };
     }
   };
@@ -154,22 +136,50 @@ export default function ImageLightboxModal({
     if (e.touches.length === 1 && g.mode === "pan" && scale > 1) {
       e.preventDefault();
       const t = e.touches[0];
+      const dx = t.clientX - g.startX;
+      const dy = t.clientY - g.startY;
+      if (Math.hypot(dx, dy) > 8) g.moved = true;
       const maxPan = (scale - 1) * 140;
       setOffset({
-        x: clamp(g.originX + (t.clientX - g.startX), -maxPan, maxPan),
-        y: clamp(g.originY + (t.clientY - g.startY), -maxPan, maxPan),
+        x: clamp(g.originX + dx, -maxPan, maxPan),
+        y: clamp(g.originY + dy, -maxPan, maxPan),
       });
+      return;
+    }
+
+    if (e.touches.length === 1 && g.mode === "swipe") {
+      const dx = e.touches[0].clientX - g.startX;
+      if (Math.abs(dx) > 12) g.moved = true;
     }
   };
 
   const handleTouchEnd = (e) => {
     const g = gestureRef.current;
-    if (g.mode === "swipe" && scale === 1 && e.changedTouches.length === 1) {
-      const dx = e.changedTouches[0].clientX - g.startX;
+    const touch = e.changedTouches?.[0];
+
+    if (g.mode === "swipe" && scale === 1 && touch) {
+      const dx = touch.clientX - g.startX;
       if (Math.abs(dx) > 55 && safeImages.length > 1) {
         selectIndex(activeIndex + (dx < 0 ? 1 : -1));
+        gestureRef.current.mode = null;
+        return;
       }
     }
+
+    if (
+      (g.mode === "swipe" || g.mode === "pan") &&
+      !g.moved &&
+      e.touches.length === 0
+    ) {
+      const now = Date.now();
+      if (now - lastTouchTapRef.current < 300) {
+        lastTouchTapRef.current = 0;
+        toggleDoubleTapZoom();
+      } else {
+        lastTouchTapRef.current = now;
+      }
+    }
+
     gestureRef.current.mode = null;
   };
 
@@ -180,62 +190,21 @@ export default function ImageLightboxModal({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 bg-black/60 backdrop-blur-xs">
-        <div className="min-w-0">
-          <p className="text-xs font-bold text-orange-400">
-            {scale.toFixed(1)}x Zoom
-            {safeImages.length > 1
-              ? ` • ${activeIndex + 1} / ${safeImages.length}`
-              : ""}
-          </p>
-          <p className="text-xs text-gray-300 truncate max-w-[200px] sm:max-w-md">
-            {title}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => handleZoomStep(-0.5)}
-            aria-label="Zoom out"
-            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
-          >
-            <ZoomOut className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => handleZoomStep(0.5)}
-            aria-label="Zoom in"
-            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
-          >
-            <ZoomIn className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={resetTransform}
-            aria-label="Reset zoom"
-            className="p-2 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer"
-          >
-            <RotateCcw className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close lightbox"
-            className="ml-1 p-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close lightbox"
+        className="fixed top-4 right-4 z-20 p-2.5 rounded-full bg-black/70 border border-white/20 hover:bg-orange-500 text-white transition cursor-pointer"
+      >
+        <X className="w-5 h-5" />
+      </button>
 
       <div
         className="relative flex-1 flex items-center justify-center overflow-hidden p-4 touch-none"
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
-        onClick={handleDoubleTapOrClick}
-        onDoubleClick={handleDoubleTapOrClick}
+        onDoubleClick={toggleDoubleTapZoom}
       >
         {safeImages.length > 1 && scale === 1 && (
           <>
@@ -276,10 +245,6 @@ export default function ImageLightboxModal({
           }}
           className="max-h-full max-w-full object-contain rounded-lg"
         />
-
-        <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[11px] text-gray-200 whitespace-nowrap">
-          Pinch or double-tap to zoom • Swipe to switch
-        </div>
       </div>
 
       {safeImages.length > 1 && (
