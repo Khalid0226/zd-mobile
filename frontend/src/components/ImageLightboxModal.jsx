@@ -5,6 +5,9 @@ const clamp = (val, min, max) => Math.min(Math.max(val, min), max);
 const getDistance = (t1, t2) =>
   Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
 
+const DOUBLE_TAP_DELAY = 320;
+const TAP_MOVE_THRESHOLD = 12;
+
 export default function ImageLightboxModal({
   images = [],
   initialIndex = 0,
@@ -16,10 +19,14 @@ export default function ImageLightboxModal({
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [isInteracting, setIsInteracting] = useState(false);
 
-  const lastTouchTapRef = useRef(0);
+  const scaleRef = useRef(1);
+  const offsetRef = useRef({ x: 0, y: 0 });
+  const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
+  const pointersRef = useRef(new Map());
   const gestureRef = useRef({
-    mode: null,
+    mode: null, // "pan" | "swipe" | "pinch"
     startX: 0,
     startY: 0,
     originX: 0,
@@ -29,7 +36,18 @@ export default function ImageLightboxModal({
     moved: false,
   });
 
+  useEffect(() => {
+    scaleRef.current = scale;
+  }, [scale]);
+
+  useEffect(() => {
+    offsetRef.current = offset;
+  }, [offset]);
+
   const resetTransform = useCallback(() => {
+    scaleRef.current = 1;
+    offsetRef.current = { x: 0, y: 0 };
+    lastTapRef.current = { time: 0, x: 0, y: 0 };
     setScale(1);
     setOffset({ x: 0, y: 0 });
   }, []);
@@ -76,89 +94,161 @@ export default function ImageLightboxModal({
     resetTransform();
   };
 
-  const toggleDoubleTapZoom = () => {
-    if (scale > 1) {
+  const toggleZoom = (clientX, clientY) => {
+    if (scaleRef.current > 1) {
       resetTransform();
-    } else {
-      setScale(2.2);
-    }
-  };
-
-  const handleTouchStart = (e) => {
-    if (e.touches.length === 2) {
-      const dist = getDistance(e.touches[0], e.touches[1]);
-      gestureRef.current = {
-        mode: "pinch",
-        startDist: dist,
-        startScale: scale,
-        startX: 0,
-        startY: 0,
-        originX: offset.x,
-        originY: offset.y,
-        moved: true,
-      };
       return;
     }
 
-    if (e.touches.length === 1) {
-      const t = e.touches[0];
-      gestureRef.current = {
-        mode: scale > 1 ? "pan" : "swipe",
-        startX: t.clientX,
-        startY: t.clientY,
-        originX: offset.x,
-        originY: offset.y,
-        startDist: 0,
-        startScale: scale,
-        moved: false,
+    const nextScale = 2.2;
+    const rect = gestureRef.current.stageRect;
+    let nextOffset = { x: 0, y: 0 };
+
+    if (rect && typeof clientX === "number" && typeof clientY === "number") {
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const maxPan = (nextScale - 1) * 140;
+      nextOffset = {
+        x: clamp((centerX - clientX) * 0.65, -maxPan, maxPan),
+        y: clamp((centerY - clientY) * 0.65, -maxPan, maxPan),
       };
     }
+
+    scaleRef.current = nextScale;
+    offsetRef.current = nextOffset;
+    setScale(nextScale);
+    setOffset(nextOffset);
   };
 
-  const handleTouchMove = (e) => {
+  const startPinchFromPointers = (stageRect) => {
+    const pts = Array.from(pointersRef.current.values());
+    if (pts.length < 2) return;
+    const dist = getDistance(pts[0], pts[1]);
+    gestureRef.current = {
+      mode: "pinch",
+      startDist: dist,
+      startScale: scaleRef.current,
+      startX: 0,
+      startY: 0,
+      originX: offsetRef.current.x,
+      originY: offsetRef.current.y,
+      moved: true,
+      stageRect,
+    };
+    lastTapRef.current = { time: 0, x: 0, y: 0 };
+    setIsInteracting(true);
+  };
+
+  const handlePointerDown = (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const stageRect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    pointersRef.current.set(e.pointerId, {
+      clientX: e.clientX,
+      clientY: e.clientY,
+    });
+
+    if (pointersRef.current.size >= 2) {
+      startPinchFromPointers(stageRect);
+      return;
+    }
+
+    const currentScale = scaleRef.current;
+    gestureRef.current = {
+      mode: currentScale > 1 ? "pan" : "swipe",
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: offsetRef.current.x,
+      originY: offsetRef.current.y,
+      startDist: 0,
+      startScale: currentScale,
+      moved: false,
+      stageRect,
+    };
+    setIsInteracting(true);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, {
+      clientX: e.clientX,
+      clientY: e.clientY,
+    });
+
     const g = gestureRef.current;
 
-    if (e.touches.length === 2 && g.mode === "pinch") {
-      e.preventDefault();
-      const dist = getDistance(e.touches[0], e.touches[1]);
+    if (pointersRef.current.size >= 2) {
+      if (g.mode !== "pinch") {
+        startPinchFromPointers(
+          g.stageRect || e.currentTarget.getBoundingClientRect()
+        );
+        return;
+      }
+      const pts = Array.from(pointersRef.current.values());
+      const dist = getDistance(pts[0], pts[1]);
       if (g.startDist > 0) {
         const nextScale = clamp(
           Number(((dist / g.startDist) * g.startScale).toFixed(2)),
           1,
           3.5
         );
+        scaleRef.current = nextScale;
         setScale(nextScale);
-        if (nextScale === 1) setOffset({ x: 0, y: 0 });
+        if (nextScale === 1) {
+          offsetRef.current = { x: 0, y: 0 };
+          setOffset({ x: 0, y: 0 });
+        }
       }
       return;
     }
 
-    if (e.touches.length === 1 && g.mode === "pan" && scale > 1) {
-      e.preventDefault();
-      const t = e.touches[0];
-      const dx = t.clientX - g.startX;
-      const dy = t.clientY - g.startY;
-      if (Math.hypot(dx, dy) > 8) g.moved = true;
-      const maxPan = (scale - 1) * 140;
-      setOffset({
-        x: clamp(g.originX + dx, -maxPan, maxPan),
-        y: clamp(g.originY + dy, -maxPan, maxPan),
-      });
-      return;
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+    if (Math.hypot(dx, dy) > TAP_MOVE_THRESHOLD) {
+      g.moved = true;
     }
 
-    if (e.touches.length === 1 && g.mode === "swipe") {
-      const dx = e.touches[0].clientX - g.startX;
-      if (Math.abs(dx) > 12) g.moved = true;
+    if (g.mode === "pan" && scaleRef.current > 1) {
+      const maxPan = (scaleRef.current - 1) * 140;
+      const nextOffset = {
+        x: clamp(g.originX + dx, -maxPan, maxPan),
+        y: clamp(g.originY + dy, -maxPan, maxPan),
+      };
+      offsetRef.current = nextOffset;
+      setOffset(nextOffset);
     }
   };
 
-  const handleTouchEnd = (e) => {
+  const finishPointer = (e, allowTapCheck) => {
     const g = gestureRef.current;
-    const touch = e.changedTouches?.[0];
+    const wasPinch = g.mode === "pinch";
+    const dx = e.clientX - g.startX;
 
-    if (g.mode === "swipe" && scale === 1 && touch) {
-      const dx = touch.clientX - g.startX;
+    pointersRef.current.delete(e.pointerId);
+
+    if (pointersRef.current.size === 1 && wasPinch) {
+      const remaining = Array.from(pointersRef.current.values())[0];
+      gestureRef.current = {
+        mode: scaleRef.current > 1 ? "pan" : "swipe",
+        startX: remaining.clientX,
+        startY: remaining.clientY,
+        originX: offsetRef.current.x,
+        originY: offsetRef.current.y,
+        startDist: 0,
+        startScale: scaleRef.current,
+        moved: true,
+        stageRect: g.stageRect,
+      };
+      return;
+    }
+
+    if (pointersRef.current.size === 0) {
+      setIsInteracting(false);
+    }
+
+    if (!allowTapCheck || wasPinch) return;
+
+    if (g.mode === "swipe" && scaleRef.current === 1 && g.moved) {
       if (Math.abs(dx) > 55 && safeImages.length > 1) {
         selectIndex(activeIndex + (dx < 0 ? 1 : -1));
         gestureRef.current.mode = null;
@@ -166,17 +256,17 @@ export default function ImageLightboxModal({
       }
     }
 
-    if (
-      (g.mode === "swipe" || g.mode === "pan") &&
-      !g.moved &&
-      e.touches.length === 0
-    ) {
+    if (!g.moved && pointersRef.current.size === 0) {
       const now = Date.now();
-      if (now - lastTouchTapRef.current < 300) {
-        lastTouchTapRef.current = 0;
-        toggleDoubleTapZoom();
+      const prev = lastTapRef.current;
+      const isCloseInTime = prev.time > 0 && now - prev.time < DOUBLE_TAP_DELAY;
+      const isCloseInSpace = Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 42;
+
+      if (isCloseInTime && isCloseInSpace) {
+        lastTapRef.current = { time: 0, x: 0, y: 0 };
+        toggleZoom(e.clientX, e.clientY);
       } else {
-        lastTouchTapRef.current = now;
+        lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
       }
     }
 
@@ -201,15 +291,17 @@ export default function ImageLightboxModal({
 
       <div
         className="relative flex-1 flex items-center justify-center overflow-hidden p-4 touch-none"
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onDoubleClick={toggleDoubleTapZoom}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(e) => finishPointer(e, true)}
+        onPointerCancel={(e) => finishPointer(e, false)}
+        onDoubleClick={(e) => toggleZoom(e.clientX, e.clientY)}
       >
         {safeImages.length > 1 && scale === 1 && (
           <>
             <button
               type="button"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 selectIndex(activeIndex - 1);
@@ -221,6 +313,7 @@ export default function ImageLightboxModal({
             </button>
             <button
               type="button"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 selectIndex(activeIndex + 1);
@@ -239,9 +332,7 @@ export default function ImageLightboxModal({
           draggable={false}
           style={{
             transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
-            transition: gestureRef.current.mode
-              ? "none"
-              : "transform 180ms ease-out",
+            transition: isInteracting ? "none" : "transform 180ms ease-out",
           }}
           className="max-h-full max-w-full object-contain rounded-lg"
         />
