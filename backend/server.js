@@ -49,7 +49,7 @@ const rawEnvOrigins = [
 
 const envOrigins = rawEnvOrigins
   .split(",")
-  .map((o) => o.trim().replace(/\/+$/, ""))
+  .map((o) => o.trim().toLowerCase().replace(/\/+$/, ""))
   .filter(Boolean);
 
 const allowedOrigins = Array.from(
@@ -63,17 +63,22 @@ const allowedOrigins = Array.from(
   ])
 );
 
+const isOriginAllowed = (origin) => {
+  if (!origin) return true;
+  const cleanOrigin = String(origin).trim().toLowerCase().replace(/\/+$/, "");
+  return allowedOrigins.includes(cleanOrigin);
+};
+
 const corsOptions = {
   origin: (origin, callback) => {
-    const cleanOrigin = String(origin || "").replace(/\/+$/, "");
-    if (!origin || allowedOrigins.includes(cleanOrigin)) {
+    if (isOriginAllowed(origin)) {
       return callback(null, true);
     }
     return callback(new Error("Not allowed by CORS"));
   },
   credentials: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
   optionsSuccessStatus: 204,
 };
 
@@ -132,6 +137,13 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/orders", orderRoutes);
 
 app.use((err, req, res, next) => {
+  const reqOrigin = req.headers?.origin;
+  if (reqOrigin && isOriginAllowed(reqOrigin)) {
+    res.setHeader("Access-Control-Allow-Origin", reqOrigin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Vary", "Origin");
+  }
+
   if (err?.type === "entity.too.large") {
     return res.status(413).json({
       ok: false,
