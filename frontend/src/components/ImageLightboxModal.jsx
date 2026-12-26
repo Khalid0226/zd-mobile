@@ -4,10 +4,16 @@ import { X, ChevronLeft, ChevronRight } from "lucide-react";
 const clamp = (val, min, max) => Math.min(Math.max(val, min), max);
 const getDistance = (t1, t2) =>
   Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+const getMidpoint = (t1, t2) => ({
+  x: (t1.clientX + t2.clientX) / 2,
+  y: (t1.clientY + t2.clientY) / 2,
+});
 
 const DOUBLE_TAP_DELAY = 300;
 const TAP_MOVE_THRESHOLD = 12;
 const DOUBLE_TAP_ZOOM_SCALE = 2.2;
+const MIN_SCALE = 1;
+const MAX_SCALE = 4;
 
 export default function ImageLightboxModal({
   images = [],
@@ -26,6 +32,14 @@ export default function ImageLightboxModal({
   const offsetRef = useRef({ x: 0, y: 0 });
   const stageRef = useRef(null);
   const imgRef = useRef(null);
+  const rafIdRef = useRef(null);
+  const pendingTransformRef = useRef(null);
+
+  const stageMetricsRef = useRef({
+    rect: null,
+    baseW: 360,
+    baseH: 360,
+  });
 
   const lastTapRef = useRef({ time: 0, x: 0, y: 0 });
   const suppressMouseDblClickUntilRef = useRef(0);
@@ -37,6 +51,8 @@ export default function ImageLightboxModal({
     originY: 0,
     startDist: 0,
     startScale: 1,
+    startMidX: 0,
+    startMidY: 0,
     moved: false,
     hadMultiTouch: false,
   });
@@ -49,31 +65,73 @@ export default function ImageLightboxModal({
     offsetRef.current = offset;
   }, [offset]);
 
+  const flushTransform = useCallback(() => {
+    rafIdRef.current = null;
+    const next = pendingTransformRef.current;
+    if (!next) return;
+    scaleRef.current = next.scale;
+    offsetRef.current = next.offset;
+    setScale(next.scale);
+    setOffset(next.offset);
+  }, []);
+
+  const scheduleTransform = useCallback(
+    (nextScale, nextOffset) => {
+      pendingTransformRef.current = { scale: nextScale, offset: nextOffset };
+      if (rafIdRef.current === null) {
+        rafIdRef.current = window.requestAnimationFrame(flushTransform);
+      }
+    },
+    [flushTransform]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+      }
+    };
+  }, []);
+
+  const refreshStageMetrics = useCallback(() => {
+    const stageRect = stageRef.current?.getBoundingClientRect() || null;
+    const imgRect = imgRef.current?.getBoundingClientRect() || null;
+    const currentScale = scaleRef.current || 1;
+    const baseW =
+      imgRect && imgRect.width > 0
+        ? imgRect.width / currentScale
+        : stageRect?.width || 360;
+    const baseH =
+      imgRect && imgRect.height > 0
+        ? imgRect.height / currentScale
+        : stageRect?.height || 360;
+
+    stageMetricsRef.current = { rect: stageRect, baseW, baseH };
+  }, []);
+
+  const getPanBounds = useCallback((targetScale) => {
+    if (targetScale <= 1) return { maxX: 0, maxY: 0 };
+    const { rect, baseW, baseH } = stageMetricsRef.current;
+    const stageW = rect?.width || baseW;
+    const stageH = rect?.height || baseH;
+
+    return {
+      maxX: Math.max(40, (baseW * targetScale - stageW) / 2 + 60),
+      maxY: Math.max(40, (baseH * targetScale - stageH) / 2 + 60),
+    };
+  }, []);
+
   const resetTransform = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      window.cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+    pendingTransformRef.current = null;
     scaleRef.current = 1;
     offsetRef.current = { x: 0, y: 0 };
     lastTapRef.current = { time: 0, x: 0, y: 0 };
     setScale(1);
     setOffset({ x: 0, y: 0 });
-  }, []);
-
-  const getPanBounds = useCallback((targetScale) => {
-    if (targetScale <= 1) return { maxX: 0, maxY: 0 };
-    const stageRect = stageRef.current?.getBoundingClientRect();
-    const imgRect = imgRef.current?.getBoundingClientRect();
-    const baseW =
-      imgRect && scaleRef.current > 0
-        ? imgRect.width / scaleRef.current
-        : stageRect?.width || 360;
-    const baseH =
-      imgRect && scaleRef.current > 0
-        ? imgRect.height / scaleRef.current
-        : stageRect?.height || 360;
-
-    return {
-      maxX: Math.max(80, (baseW * (targetScale - 1)) / 2),
-      maxY: Math.max(80, (baseH * (targetScale - 1)) / 2),
-    };
   }, []);
 
   useEffect(() => {
@@ -124,8 +182,9 @@ export default function ImageLightboxModal({
       return;
     }
 
+    refreshStageMetrics();
     const nextScale = DOUBLE_TAP_ZOOM_SCALE;
-    const stageRect = stageRef.current?.getBoundingClientRect();
+    const stageRect = stageMetricsRef.current.rect;
     let nextOffset = { x: 0, y: 0 };
 
     if (stageRect && typeof clientX === "number" && typeof clientY === "number") {
@@ -138,34 +197,40 @@ export default function ImageLightboxModal({
       };
     }
 
-    scaleRef.current = nextScale;
-    offsetRef.current = nextOffset;
-    setScale(nextScale);
-    setOffset(nextOffset);
+    scheduleTransform(nextScale, nextOffset);
+  };
+
+  const initPinchState = (touches) => {
+    refreshStageMetrics();
+    const dist = Math.max(1, getDistance(touches[0], touches[1]));
+    const mid = getMidpoint(touches[0], touches[1]);
+    touchStateRef.current = {
+      mode: "pinch",
+      startX: 0,
+      startY: 0,
+      originX: offsetRef.current.x,
+      originY: offsetRef.current.y,
+      startDist: dist,
+      startScale: scaleRef.current,
+      startMidX: mid.x,
+      startMidY: mid.y,
+      moved: true,
+      hadMultiTouch: true,
+    };
+    lastTapRef.current = { time: 0, x: 0, y: 0 };
+    setIsInteracting(true);
   };
 
   const handleTouchStart = (e) => {
     suppressMouseDblClickUntilRef.current = Date.now() + 700;
 
     if (e.touches.length >= 2) {
-      const dist = getDistance(e.touches[0], e.touches[1]);
-      touchStateRef.current = {
-        mode: "pinch",
-        startX: 0,
-        startY: 0,
-        originX: offsetRef.current.x,
-        originY: offsetRef.current.y,
-        startDist: dist,
-        startScale: scaleRef.current,
-        moved: true,
-        hadMultiTouch: true,
-      };
-      lastTapRef.current = { time: 0, x: 0, y: 0 };
-      setIsInteracting(true);
+      initPinchState(e.touches);
       return;
     }
 
     if (e.touches.length === 1) {
+      refreshStageMetrics();
       const t = e.touches[0];
       const currentScale = scaleRef.current;
       touchStateRef.current = {
@@ -176,6 +241,8 @@ export default function ImageLightboxModal({
         originY: offsetRef.current.y,
         startDist: 0,
         startScale: currentScale,
+        startMidX: t.clientX,
+        startMidY: t.clientY,
         moved: false,
         hadMultiTouch: false,
       };
@@ -189,38 +256,35 @@ export default function ImageLightboxModal({
     if (e.touches.length >= 2) {
       e.preventDefault();
       const dist = getDistance(e.touches[0], e.touches[1]);
+      const mid = getMidpoint(e.touches[0], e.touches[1]);
+
       if (s.mode !== "pinch" || s.startDist <= 0) {
-        touchStateRef.current = {
-          ...s,
-          mode: "pinch",
-          startDist: dist,
-          startScale: scaleRef.current,
-          originX: offsetRef.current.x,
-          originY: offsetRef.current.y,
-          moved: true,
-          hadMultiTouch: true,
-        };
+        initPinchState(e.touches);
         return;
       }
 
-      const nextScale = clamp(
-        Number(((dist / s.startDist) * s.startScale).toFixed(2)),
-        1,
-        3.5
-      );
+      const nextScale = clamp((dist / s.startDist) * s.startScale, MIN_SCALE, MAX_SCALE);
+      const stageRect = stageMetricsRef.current.rect;
+      const centerX = stageRect ? stageRect.left + stageRect.width / 2 : mid.x;
+      const centerY = stageRect ? stageRect.top + stageRect.height / 2 : mid.y;
+
+      const ratio = s.startScale > 0 ? nextScale / s.startScale : 1;
+      const focalX = s.startMidX - centerX - s.originX;
+      const focalY = s.startMidY - centerY - s.originY;
+
+      const nextX = mid.x - centerX - focalX * ratio;
+      const nextY = mid.y - centerY - focalY * ratio;
+
       const { maxX, maxY } = getPanBounds(nextScale);
-      const clampedOffset =
-        nextScale <= 1
+      const nextOffset =
+        nextScale <= 1.01
           ? { x: 0, y: 0 }
           : {
-              x: clamp(offsetRef.current.x, -maxX, maxX),
-              y: clamp(offsetRef.current.y, -maxY, maxY),
+              x: clamp(nextX, -maxX, maxX),
+              y: clamp(nextY, -maxY, maxY),
             };
 
-      scaleRef.current = nextScale;
-      offsetRef.current = clampedOffset;
-      setScale(nextScale);
-      setOffset(clampedOffset);
+      scheduleTransform(nextScale, nextOffset);
       return;
     }
 
@@ -236,12 +300,10 @@ export default function ImageLightboxModal({
       if (s.mode === "pan" && scaleRef.current > 1.01) {
         e.preventDefault();
         const { maxX, maxY } = getPanBounds(scaleRef.current);
-        const nextOffset = {
+        scheduleTransform(scaleRef.current, {
           x: clamp(s.originX + dx, -maxX, maxX),
           y: clamp(s.originY + dy, -maxY, maxY),
-        };
-        offsetRef.current = nextOffset;
-        setOffset(nextOffset);
+        });
       }
     }
   };
@@ -280,7 +342,11 @@ export default function ImageLightboxModal({
     if (s.mode === "swipe" && scaleRef.current <= 1.01 && touch && s.moved) {
       const dx = touch.clientX - s.startX;
       const dy = touch.clientY - s.startY;
-      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) && safeImages.length > 1) {
+      if (
+        Math.abs(dx) > 55 &&
+        Math.abs(dx) > Math.abs(dy) &&
+        safeImages.length > 1
+      ) {
         selectIndex(activeIndex + (dx < 0 ? 1 : -1));
         touchStateRef.current.mode = null;
         return;
@@ -368,8 +434,11 @@ export default function ImageLightboxModal({
           src={currentSrc}
           alt={`${title} - view ${activeIndex + 1}`}
           draggable={false}
+          onLoad={refreshStageMetrics}
           style={{
             transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
+            transformOrigin: "center center",
+            willChange: "transform",
             transition: isInteracting ? "none" : "transform 180ms ease-out",
           }}
           className="max-h-full max-w-full object-contain rounded-lg"
