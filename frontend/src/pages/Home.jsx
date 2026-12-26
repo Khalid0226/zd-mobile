@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  RotateCcw,
+  PackageSearch,
+} from "lucide-react";
 import api from "../api/axios";
 import ProductCard from "../components/ProductCard";
 import { categoriesData } from "../data/mockProducts";
@@ -402,30 +408,70 @@ const Home = ({ onAddToCart }) => {
               ))}
             </div>
           ) : (
-            <div className="bg-white rounded-xl border border-gray-200 p-8 text-center space-y-3">
-              <p className="text-sm font-bold text-gray-700">
-                {products.length === 0
-                  ? "No products have been added to the database yet."
-                  : "No items found in this category."}
-              </p>
-              <div className="flex items-center justify-center gap-2.5">
-                {products.length > 0 && (
+            <div className="bg-white rounded-xl border border-gray-200 px-6 py-12 sm:px-10 text-center">
+              <div className="mx-auto max-w-lg">
+                <div className="mx-auto mb-3.5 flex h-12 w-12 items-center justify-center rounded-full bg-orange-50 text-orange-600">
+                  <PackageSearch className="h-6 w-6" />
+                </div>
+
+                <h3 className="text-lg sm:text-xl font-bold text-gray-900">
+                  {products.length === 0
+                    ? "No products available in catalog right now"
+                    : "No items found in this category."}
+                </h3>
+
+                <p className="mt-1.5 text-sm text-gray-500">
+                  {products.length === 0
+                    ? "Sync again from the database or add items from the admin panel."
+                    : `No live products are listed under "${selectedCategory}" right now. Try another tab or sync the catalog.`}
+                </p>
+
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  {products.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategory("All")}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#ff9900] hover:bg-[#f08804] px-5 py-2.5 text-sm font-bold text-gray-950 transition cursor-pointer"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      Show All Products
+                    </button>
+                  )}
+
                   <button
                     type="button"
-                    onClick={() => setSelectedCategory("All")}
-                    className="bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-4 py-2 rounded-md cursor-pointer"
+                    onClick={() => loadLiveProducts({ showSpinner: true })}
+                    disabled={loading}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 px-4 py-2.5 text-sm font-semibold text-gray-700 transition disabled:opacity-60 cursor-pointer"
                   >
-                    Show All Products
+                    <RefreshCw
+                      className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+                    />
+                    {loading ? "Refreshing..." : "Refresh"}
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => loadLiveProducts({ showSpinner: true })}
-                  className="inline-flex items-center gap-1.5 bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold px-4 py-2 rounded-md cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Refresh
-                </button>
+                </div>
+
+                <div className="mt-6 pt-4 border-t border-gray-100 text-xs text-gray-500 flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5">
+                  <span className="font-medium text-gray-400">Try:</span>
+                  {categoryFilters.map((cat, i) => (
+                    <React.Fragment key={cat.value}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory(cat.value)}
+                        className={`font-medium cursor-pointer transition ${
+                          selectedCategory === cat.value
+                            ? "text-orange-600 font-bold"
+                            : "text-[#007185] hover:text-orange-600 hover:underline"
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                      {i < categoryFilters.length - 1 && (
+                        <span className="text-gray-300">&bull;</span>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </div>
               </div>
             </div>
           )}
