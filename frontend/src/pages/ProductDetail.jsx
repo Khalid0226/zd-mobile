@@ -11,9 +11,11 @@ import {
   Minus,
   Plus,
   CheckCircle2,
+  Maximize2,
 } from "lucide-react";
 import api from "../api/axios";
 import ProductCard from "../components/ProductCard";
+import ImageLightboxModal from "../components/ImageLightboxModal";
 
 const COLOR_DOT_MAP = {
   burgundy: "#581c24",
@@ -186,7 +188,8 @@ const getVariantsForColor = (
         const ram = String(opt.ram || "").trim();
         const rom = String(opt.rom || opt.storage || "").trim();
         const label =
-          String(opt.label || "").trim() || [ram, rom].filter(Boolean).join(" + ");
+          String(opt.label || "").trim() ||
+          [ram, rom].filter(Boolean).join(" + ");
         if (!label) return null;
 
         const hasExplicitPrice =
@@ -499,6 +502,7 @@ const ProductDetail = ({ onAddToCart }) => {
   const [catalog, setCatalog] = useState([]);
   const [product, setProduct] = useState(() => location.state?.product || null);
   const [loadingProduct, setLoadingProduct] = useState(!location.state?.product);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -593,6 +597,7 @@ const ProductDetail = ({ onAddToCart }) => {
     setQuantity(1);
     setIsZooming(false);
     setZoomOrigin({ x: 50, y: 50 });
+    setLightboxOpen(false);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [id]);
 
@@ -627,6 +632,7 @@ const ProductDetail = ({ onAddToCart }) => {
   const touchStartX = useRef(null);
   const touchStartY = useRef(null);
   const touchDeltaX = useRef(0);
+  const didSwipeRef = useRef(false);
 
   const activeVariant = productVariants[selectedVariantIdx] || null;
 
@@ -815,12 +821,16 @@ const ProductDetail = ({ onAddToCart }) => {
     touchStartX.current = touch.clientX;
     touchStartY.current = touch.clientY;
     touchDeltaX.current = 0;
+    didSwipeRef.current = false;
   };
 
   const handleTouchMove = (e) => {
     const touch = e.touches?.[0];
     if (!touch || touchStartX.current === null) return;
     touchDeltaX.current = touch.clientX - touchStartX.current;
+    if (Math.abs(touchDeltaX.current) > 12) {
+      didSwipeRef.current = true;
+    }
   };
 
   const handleTouchEnd = (e) => {
@@ -835,6 +845,7 @@ const ProductDetail = ({ onAddToCart }) => {
 
     const swipeThreshold = 45;
     if (Math.abs(deltaX) > swipeThreshold && Math.abs(deltaX) > deltaY) {
+      didSwipeRef.current = true;
       if (deltaX < 0) {
         handleNextImage();
       } else {
@@ -845,6 +856,16 @@ const ProductDetail = ({ onAddToCart }) => {
     touchStartX.current = null;
     touchStartY.current = null;
     touchDeltaX.current = 0;
+  };
+
+  const handleOpenLightbox = () => {
+    if (didSwipeRef.current) {
+      didSwipeRef.current = false;
+      return;
+    }
+    if (gallery.length === 0) return;
+    setIsZooming(false);
+    setLightboxOpen(true);
   };
 
   const buildCartItem = () => {
@@ -992,14 +1013,34 @@ const ProductDetail = ({ onAddToCart }) => {
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
               onTouchEnd={handleTouchEnd}
+              onClick={handleOpenLightbox}
               className={`flex-1 aspect-square rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-center p-4 relative overflow-hidden select-none touch-pan-y ${
-                isZooming && activeImageSrc ? "cursor-none" : "cursor-default"
+                isZooming && activeImageSrc
+                  ? "cursor-none"
+                  : activeImageSrc
+                  ? "cursor-zoom-in"
+                  : "cursor-default"
               }`}
             >
               {discountPercent > 0 && (
                 <span className="absolute top-3 left-3 z-10 bg-orange-500 text-white text-xs font-extrabold px-2.5 py-1 rounded">
                   {discountPercent}% OFF
                 </span>
+              )}
+
+              {activeImageSrc && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenLightbox();
+                  }}
+                  aria-label="Open full-screen zoom viewer"
+                  className="lg:hidden absolute top-3 right-3 z-10 inline-flex items-center gap-1 rounded-full bg-black/65 text-white text-[11px] font-bold px-2.5 py-1 backdrop-blur-xs cursor-pointer"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  Zoom
+                </button>
               )}
 
               {activeImageSrc ? (
@@ -1034,7 +1075,10 @@ const ProductDetail = ({ onAddToCart }) => {
               )}
 
               {gallery.length > 1 && (
-                <div className="sm:hidden absolute bottom-2.5 inset-x-0 flex items-center justify-center gap-1.5 z-10">
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="sm:hidden absolute bottom-2.5 inset-x-0 flex items-center justify-center gap-1.5 z-10"
+                >
                   {gallery.map((_, idx) => (
                     <button
                       key={idx}
@@ -1371,15 +1415,15 @@ const ProductDetail = ({ onAddToCart }) => {
                   <div className="flex items-start gap-2">
                     <Truck className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
                     <span>
-                      <strong className="text-gray-800">Delivery:</strong> Same-day
-                      in Ahmedabad
+                      <strong className="text-gray-800">Delivery:</strong>{" "}
+                      Same-day in Ahmedabad
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
                     <ShieldCheck className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
                     <span>
-                      <strong className="text-gray-800">Warranty:</strong> Brand /
-                      Store assured
+                      <strong className="text-gray-800">Warranty:</strong> Brand
+                      / Store assured
                     </span>
                   </div>
                 </div>
@@ -1448,6 +1492,14 @@ const ProductDetail = ({ onAddToCart }) => {
           </section>
         )}
       </div>
+
+      <ImageLightboxModal
+        images={gallery}
+        initialIndex={selectedImage}
+        title={productTitle}
+        isOpen={lightboxOpen}
+        onClose={() => setLightboxOpen(false)}
+      />
     </div>
   );
 };
