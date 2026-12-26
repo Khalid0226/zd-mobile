@@ -1274,6 +1274,7 @@ const AddProduct = () => {
                   <option value="Chargers & Cables">Chargers &amp; Cables</option>
                   <option value="Earbuds & Audio">Earbuds &amp; Audio</option>
                   <option value="Smartwatches">Smartwatches</option>
+                  <option value="Drones">Drones</option>
                 </select>
               </div>
 
