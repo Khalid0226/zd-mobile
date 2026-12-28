@@ -252,10 +252,12 @@ const Footer = () => {
             href={STORE_MAPS_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-gray-200 border border-gray-600 hover:border-orange-400 rounded px-3 py-1.5 transition"
+            className="inline-flex items-center gap-1.5 text-xs text-gray-200 border border-gray-600 hover:border-orange-400 rounded px-3 py-1.5 transition text-center max-w-full"
           >
-            <MapPin className="w-3.5 h-3.5 text-orange-400" />
-            Gomtipur, Ahmedabad – 380021
+            <MapPin className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+            <span>
+              G-41, Ra&apos;as Ul-Assad Town, Near Gomtipur Garden, Rajpur Gomtipur, Ahmedabad – 380021
+            </span>
           </a>
 
           <span className="text-xs text-gray-300 border border-gray-600 rounded px-3 py-1.5">
