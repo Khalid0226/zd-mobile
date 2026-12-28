@@ -7,6 +7,7 @@ import {
   Clock,
   Share2,
   Check,
+  Store,
 } from "lucide-react";
 
 const WhatsAppLogo = ({ className = "w-4 h-4" }) => (
@@ -52,8 +53,30 @@ const YouTubeLogo = ({ className = "w-5 h-4" }) => (
   </svg>
 );
 
-const STORE_MAPS_URL =
-  "https://www.google.com/maps/search/?api=1&query=G-41+Ra'as+Ul-Assad+Town+Near+Gomtipur+Garden+Rajpur+Gomtipur+Ahmedabad+380021";
+const BRANCHES = [
+  {
+    id: "ahmedabad",
+    label: "Ahmedabad (Main Store)",
+    lines: [
+      "G-41, Ra'as Ul-Assad Town,",
+      "Near Gomtipur Garden, Rajpur Gomtipur,",
+      "Ahmedabad – 380021, Gujarat",
+    ],
+    mapsUrl:
+      "https://www.google.com/maps/search/?api=1&query=G-41+Ra'as+Ul-Assad+Town+Near+Gomtipur+Garden+Rajpur+Gomtipur+Ahmedabad+380021",
+  },
+  {
+    id: "kheda",
+    label: "Kheda Branch",
+    lines: [
+      "G-56, Al-Aksha Complex,",
+      "Near Bharat Petroleum, Kheda Chokdi,",
+      "Kheda – 387411, Gujarat",
+    ],
+    mapsUrl:
+      "https://www.google.com/maps/search/?api=1&query=G-56+Al-Aksha+Complex+Near+Bharat+Petroleum+Kheda+Chokdi+Kheda+387411",
+  },
+];
 
 const Footer = () => {
   const [copied, setCopied] = useState(false);
@@ -101,23 +124,6 @@ const Footer = () => {
               <li className="flex items-center gap-1.5 text-gray-400 pt-1">
                 <Clock className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                 <span>10:00 AM – 11:00 PM</span>
-              </li>
-              <li className="pt-1">
-                <a
-                  href={STORE_MAPS_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-start gap-1.5 text-gray-300 hover:text-orange-400 transition leading-relaxed"
-                >
-                  <MapPin className="w-3.5 h-3.5 text-orange-400 shrink-0 mt-0.5" />
-                  <span>
-                    G-41, Ra&apos;as Ul-Assad Town,
-                    <br />
-                    Near Gomtipur Garden, Rajpur Gomtipur,
-                    <br />
-                    Ahmedabad – 380021, Gujarat
-                  </span>
-                </a>
               </li>
             </ul>
           </div>
@@ -235,6 +241,41 @@ const Footer = () => {
           </div>
         </div>
 
+        {/* 2b. Dedicated Store Branches Strip */}
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-8 pb-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {BRANCHES.map((branch) => (
+              <a
+                key={branch.id}
+                href={branch.mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group flex items-start gap-3 rounded-lg bg-[#1b2531] border border-gray-700/80 hover:border-orange-400/80 px-4 py-3 transition"
+              >
+                <div className="mt-0.5 p-2 rounded-md bg-orange-500/15 text-orange-400 shrink-0">
+                  <Store className="w-4 h-4" />
+                </div>
+                <div className="text-xs leading-relaxed">
+                  <div className="font-semibold text-white group-hover:text-orange-400 transition flex items-center gap-1.5">
+                    <span>{branch.label}</span>
+                    <span className="text-[10px] font-normal text-gray-400">
+                      • Open in Maps ↗
+                    </span>
+                  </div>
+                  <p className="text-gray-300 mt-0.5">
+                    {branch.lines.map((line, i) => (
+                      <React.Fragment key={line}>
+                        {line}
+                        {i < branch.lines.length - 1 && <br />}
+                      </React.Fragment>
+                    ))}
+                  </p>
+                </div>
+              </a>
+            ))}
+          </div>
+        </div>
+
         {/* 3. Brand, Social Buttons & Store Pill Bar */}
         <div className="max-w-[1200px] mx-auto px-4 sm:px-8 py-6 flex flex-wrap items-center justify-center gap-3 sm:gap-4 border-t border-gray-700/70">
           <Link to="/" className="flex items-center gap-2 mr-1 group">
@@ -248,15 +289,10 @@ const Footer = () => {
             </span>
           </Link>
 
-          <a
-            href={STORE_MAPS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-gray-200 border border-gray-600 hover:border-orange-400 rounded px-3 py-1.5 transition"
-          >
+          <span className="inline-flex items-center gap-1 text-xs text-gray-200 border border-gray-600 rounded px-3 py-1.5">
             <MapPin className="w-3.5 h-3.5 text-orange-400" />
-            Gomtipur, Ahmedabad – 380021
-          </a>
+            Ahmedabad • Kheda
+          </span>
 
           <span className="text-xs text-gray-300 border border-gray-600 rounded px-3 py-1.5">
             UPI • Cards • COD • Store Pickup
@@ -325,7 +361,7 @@ const Footer = () => {
           </Link>
         </div>
         <p className="text-gray-400">
-          © {new Date().getFullYear()} ZD Mobile®. All rights reserved. Gomtipur, Ahmedabad
+          © {new Date().getFullYear()} ZD Mobile®. All rights reserved. Ahmedabad &amp; Kheda
         </p>
       </div>
     </footer>
