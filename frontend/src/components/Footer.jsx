@@ -52,6 +52,9 @@ const YouTubeLogo = ({ className = "w-5 h-4" }) => (
   </svg>
 );
 
+const STORE_MAPS_URL =
+  "https://www.google.com/maps/search/?api=1&query=G-41+Ra'as+Ul-Assad+Town+Near+Gomtipur+Garden+Rajpur+Gomtipur+Ahmedabad+380021";
+
 const Footer = () => {
   const [copied, setCopied] = useState(false);
 
@@ -98,6 +101,23 @@ const Footer = () => {
               <li className="flex items-center gap-1.5 text-gray-400 pt-1">
                 <Clock className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                 <span>10:00 AM – 11:00 PM</span>
+              </li>
+              <li className="pt-1">
+                <a
+                  href={STORE_MAPS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-start gap-1.5 text-gray-300 hover:text-orange-400 transition leading-relaxed"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-orange-400 shrink-0 mt-0.5" />
+                  <span>
+                    G-41, Ra&apos;as Ul-Assad Town,
+                    <br />
+                    Near Gomtipur Garden, Rajpur Gomtipur,
+                    <br />
+                    Ahmedabad – 380021, Gujarat
+                  </span>
+                </a>
               </li>
             </ul>
           </div>
@@ -228,10 +248,15 @@ const Footer = () => {
             </span>
           </Link>
 
-          <span className="inline-flex items-center gap-1 text-xs text-gray-200 border border-gray-600 rounded px-3 py-1.5">
+          <a
+            href={STORE_MAPS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-xs text-gray-200 border border-gray-600 hover:border-orange-400 rounded px-3 py-1.5 transition"
+          >
             <MapPin className="w-3.5 h-3.5 text-orange-400" />
-            Gomtipur, Ahmedabad
-          </span>
+            Gomtipur, Ahmedabad – 380021
+          </a>
 
           <span className="text-xs text-gray-300 border border-gray-600 rounded px-3 py-1.5">
             UPI • Cards • COD • Store Pickup
