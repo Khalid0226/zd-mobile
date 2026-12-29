@@ -48,6 +48,67 @@ const getCartLineKey = (item) => {
   return `${id}__${variant}__${price}`;
 };
 
+const getCartStorageKey = (u) => {
+  const uid = String(u?._id || u?.id || "").trim();
+  return uid ? `zd_cart_${uid}` : "zd_cart_guest";
+};
+
+const readCartFromStorage = (key) => {
+  try {
+    const saved = localStorage.getItem(key);
+    const parsed = saved ? JSON.parse(saved) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => ({
+      ...item,
+      _lineKey: getCartLineKey(item),
+    }));
+  } catch {
+    return [];
+  }
+};
+
+const writeCartToStorage = (key, items) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(items));
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+const mergeCartLists = (primary = [], secondary = []) => {
+  const map = new Map();
+
+  const addEntry = (item) => {
+    const lineKey = getCartLineKey(item);
+    const qty = Math.max(1, Number(item?.qty || 1));
+    const maxStock = getItemMaxStock(item);
+
+    if (map.has(lineKey)) {
+      const existing = map.get(lineKey);
+      const itemMax = getItemMaxStock(existing) ?? maxStock;
+      const combined = Number(existing.qty || 1) + qty;
+      const capped = itemMax !== null ? Math.min(itemMax, combined) : combined;
+      map.set(lineKey, {
+        ...existing,
+        stock: itemMax !== null ? itemMax : existing.stock,
+        _lineKey: lineKey,
+        qty: capped,
+      });
+    } else {
+      const initial = maxStock !== null ? Math.min(maxStock, qty) : qty;
+      map.set(lineKey, {
+        ...item,
+        _lineKey: lineKey,
+        qty: Math.max(1, initial),
+      });
+    }
+  };
+
+  primary.forEach(addEntry);
+  secondary.forEach(addEntry);
+  return Array.from(map.values());
+};
+
 const getItemMaxStock = (item) => {
   if (!item || item.stock === undefined || item.stock === null) return null;
   if (String(item.stock).trim() === "") return null;
@@ -138,26 +199,17 @@ const AppContent = () => {
   const { pathname } = useLocation();
   const isAdminRoute = pathname.startsWith("/admin");
 
+  const [user, setUser] = useState(null);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
   const [cart, setCart] = useState(() => {
-    try {
-      const saved = localStorage.getItem("zd_cart");
-      const parsed = saved ? JSON.parse(saved) : [];
-      if (!Array.isArray(parsed)) return [];
-      return parsed.map((item) => ({
-        ...item,
-        _lineKey: getCartLineKey(item),
-      }));
-    } catch {
-      return [];
-    }
+    const legacyCart = readCartFromStorage("zd_cart");
+    const guestCart = readCartFromStorage("zd_cart_guest");
+    return mergeCartLists(guestCart, legacyCart);
   });
 
   // Orders hamesha backend API (/orders/my) aur React state se sync honge (localStorage mein nahi)
   const [orders, setOrders] = useState([]);
-
-  // User session cookie ya in-memory bearer token se load hoga
-  const [user, setUser] = useState(null);
-  const [checkingAuth, setCheckingAuth] = useState(true);
 
   const syncMyOrders = useCallback(async () => {
     try {
@@ -200,6 +252,34 @@ const AppContent = () => {
     restoreSessionUser(true);
   }, [restoreSessionUser]);
 
+  // User badalne par us user ka cart load/merge karo (guest cart ko user cart mein merge)
+  useEffect(() => {
+    if (checkingAuth) return;
+
+    if (user?._id || user?.id) {
+      const userKey = getCartStorageKey(user);
+      const userSavedCart = readCartFromStorage(userKey);
+      const guestCart = readCartFromStorage("zd_cart_guest");
+      const legacyCart = readCartFromStorage("zd_cart");
+      const merged = mergeCartLists(
+        userSavedCart,
+        mergeCartLists(guestCart, legacyCart)
+      );
+
+      setCart(merged);
+      writeCartToStorage(userKey, merged);
+      try {
+        localStorage.removeItem("zd_cart_guest");
+        localStorage.removeItem("zd_cart");
+      } catch {
+        // ignore
+      }
+    } else {
+      const guestCart = readCartFromStorage("zd_cart_guest");
+      setCart(guestCart);
+    }
+  }, [user?._id, user?.id, checkingAuth]);
+
   useEffect(() => {
     const role = String(user?.role || "").toLowerCase();
     if (user?._id && role !== "admin") {
@@ -210,12 +290,10 @@ const AppContent = () => {
   }, [user?._id, user?.role, syncMyOrders]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem("zd_cart", JSON.stringify(cart));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [cart]);
+    if (checkingAuth) return;
+    const activeKey = getCartStorageKey(user);
+    writeCartToStorage(activeKey, cart);
+  }, [cart, user, checkingAuth]);
 
   const handleAddToCart = (product, qty = 1) => {
     const addQty = Math.max(1, Number(qty) || 1);
@@ -286,6 +364,8 @@ const AppContent = () => {
 
   const handleClearCart = () => {
     setCart([]);
+    const activeKey = getCartStorageKey(user);
+    writeCartToStorage(activeKey, []);
   };
 
   const handlePlaceOrder = (newOrder) => {
@@ -302,12 +382,33 @@ const AppContent = () => {
   };
 
   const handleAuthSuccess = (userData) => {
+    if (userData?._id || userData?.id) {
+      const userKey = getCartStorageKey(userData);
+      const userSavedCart = readCartFromStorage(userKey);
+      const guestCart = readCartFromStorage("zd_cart_guest");
+      const currentCart = Array.isArray(cart) ? cart : [];
+      const merged = mergeCartLists(
+        userSavedCart,
+        mergeCartLists(currentCart, guestCart)
+      );
+      writeCartToStorage(userKey, merged);
+      try {
+        localStorage.removeItem("zd_cart_guest");
+        localStorage.removeItem("zd_cart");
+      } catch {
+        // ignore
+      }
+      setCart(merged);
+    }
     setUser(userData || null);
     setCheckingAuth(false);
   };
 
   const handleLogout = async () => {
+    const activeKey = getCartStorageKey(user);
     try {
+      // Logout se pehle current cart ko user key mein save rakho
+      writeCartToStorage(activeKey, cart);
       await api.post("/auth/logout");
     } catch {
       // ignore logout network errors and clear client state
