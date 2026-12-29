@@ -27,6 +27,7 @@ const toNonNegInt = (val, fallback = 0) => {
 const normalizePhone = (phone = "") => String(phone || "").replace(/\D/g, "");
 
 const FREE_DELIVERY_THRESHOLD = 999;
+const COD_MAX_ITEM_PRICE = 999;
 
 const ALLOWED_ORDER_STATUSES = [
   "Pending",
@@ -78,6 +79,22 @@ const isOfflinePaymentMethod = (method = "") => {
     m.includes("store pickup") ||
     m.includes("pickup")
   );
+};
+
+const isCodPaymentMethod = (method = "") => {
+  const m = String(method || "").toLowerCase().trim();
+  return m === "cod" || m.includes("cash on delivery") || /\bcod\b/.test(m);
+};
+
+const getCodEligibilityForItems = (items = []) => {
+  const list = Array.isArray(items) ? items : [];
+  const blockedItems = list.filter(
+    (it) => toNonNegNumber(it?.price ?? it?.sellingPrice, 0) > COD_MAX_ITEM_PRICE
+  );
+  return {
+    eligible: blockedItems.length === 0,
+    blockedItems,
+  };
 };
 
 const normalizeUnitsForQty = (rawUnits = [], qty = 1, existingUnits = []) => {
@@ -1118,6 +1135,20 @@ export const createOrder = async (req, res) => {
         ok: false,
         message: pricing.message,
       });
+    }
+
+    if (isCodPaymentMethod(paymentMethod)) {
+      const codCheck = getCodEligibilityForItems(pricing.orderItemsPayload);
+      if (!codCheck.eligible) {
+        const titles = codCheck.blockedItems
+          .map((it) => `${it.title} (₹${it.price})`)
+          .join(", ");
+        return res.status(400).json({
+          ok: false,
+          code: "COD_NOT_AVAILABLE_ABOVE_999",
+          message: `Cash on Delivery is only available for products priced up to ₹${COD_MAX_ITEM_PRICE}. Not eligible: ${titles}.`,
+        });
+      }
     }
 
     const saved = await persistOrderWithStockAndEmail({

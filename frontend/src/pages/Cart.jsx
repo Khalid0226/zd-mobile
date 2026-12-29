@@ -28,6 +28,7 @@ import api, { setStoredAuthToken } from "../api/axios";
 
 const DEFAULT_PINCODE = "380021";
 const RAZORPAY_SCRIPT_SRC = "https://checkout.razorpay.com/v1/checkout.js";
+const COD_MAX_ITEM_PRICE = 999;
 
 const PICKUP_BRANCHES = [
   {
@@ -52,35 +53,35 @@ const PAYMENT_OPTIONS = [
     title: "UPI Apps (GPay, PhonePe, Paytm, BHIM)",
     subtitle: "Instant online payment via Razorpay UPI",
     icon: Smartphone,
-    needsUpiInput: true,
     isOnlineRazorpay: true,
     razorpayMethod: "upi",
+    isCod: false,
   },
   {
     id: "Cash on Delivery / Pickup",
     title: "Pay on Delivery / Store Pickup",
-    subtitle: "Pay with cash or UPI scan upon delivery or pickup",
+    subtitle: "Available only for products priced up to ₹999",
     icon: Banknote,
-    needsUpiInput: false,
     isOnlineRazorpay: false,
+    isCod: true,
   },
   {
     id: "Credit / Debit Card",
     title: "Credit or Debit Card",
     subtitle: "Visa, Mastercard, RuPay • Secure Razorpay checkout",
     icon: CreditCard,
-    needsUpiInput: false,
     isOnlineRazorpay: true,
     razorpayMethod: "card",
+    isCod: false,
   },
   {
     id: "Net Banking",
     title: "Net Banking",
     subtitle: "Major Indian banks supported via Razorpay",
     icon: Building2,
-    needsUpiInput: false,
     isOnlineRazorpay: true,
     razorpayMethod: "netbanking",
+    isCod: false,
   },
 ];
 
@@ -509,7 +510,6 @@ const Cart = ({
   const [address, setAddress] = useState("");
   const [orderNote, setOrderNote] = useState("");
   const [paymentMethod, setPaymentMethod] = useState(PAYMENT_OPTIONS[0].id);
-  const [upiId, setUpiId] = useState("");
   const [couponInput, setCouponInput] = useState("");
   const [couponDiscount, setCouponDiscount] = useState(0);
   const [couponMessage, setCouponMessage] = useState("");
@@ -648,6 +648,19 @@ const Cart = ({
     [cart, catalogProducts]
   );
 
+  const codIneligibleLines = useMemo(
+    () => cartLines.filter((line) => line._unitPrice > COD_MAX_ITEM_PRICE),
+    [cartLines]
+  );
+  const isCodEligible = codIneligibleLines.length === 0;
+
+  useEffect(() => {
+    const currentOpt = PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod);
+    if (currentOpt?.isCod && !isCodEligible) {
+      setPaymentMethod(PAYMENT_OPTIONS[0].id);
+    }
+  }, [isCodEligible, paymentMethod]);
+
   const handleIncreaseQty = (line) => {
     if (!onUpdateQty) return;
     if (line._maxStock !== null && line._qty >= line._maxStock) {
@@ -697,7 +710,7 @@ const Cart = ({
   const ensureLoggedInBeforeProceed = async () => {
     if (loggedIn && effectiveUser) return true;
 
-    let activeUser = await resolveSessionUser();
+    const activeUser = await resolveSessionUser();
     if (activeUser) {
       setSessionUser(activeUser);
       return true;
@@ -902,10 +915,6 @@ const Cart = ({
       contact: customerPhone.trim(),
     };
 
-    if (selectedPaymentMeta.needsUpiInput && upiId.trim()) {
-      prefill.vpa = upiId.trim();
-    }
-
     let paymentHandled = false;
 
     const rzpOptions = {
@@ -1014,6 +1023,14 @@ const Cart = ({
       return;
     }
 
+    if (selectedPaymentMeta.isCod && !isCodEligible) {
+      setPaymentMethod(PAYMENT_OPTIONS[0].id);
+      setErrorMsg(
+        `Cash on Delivery is only available for products priced up to ₹${COD_MAX_ITEM_PRICE}. Please choose an online payment method.`
+      );
+      return;
+    }
+
     const baseOrderPayload = {
       id: "ZD-" + Math.floor(100000 + Math.random() * 900000),
       createdAt: new Date().toLocaleString("en-IN"),
@@ -1058,7 +1075,6 @@ const Cart = ({
           : `${address.trim()} (${deliveryEstimate.place}) - ${deliveryEstimate.pin}`,
       orderNote: orderNote.trim(),
       paymentMethod,
-      upiId: selectedPaymentMeta.needsUpiInput ? upiId.trim() : "",
       mrpTotal,
       itemDiscount,
       subtotal,
@@ -1866,6 +1882,22 @@ const Cart = ({
               </span>
             </div>
 
+            {!isCodEligible && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs space-y-1">
+                <p className="font-extrabold">
+                  COD unavailable for products priced above ₹{COD_MAX_ITEM_PRICE}
+                </p>
+                <p className="text-[11px] text-amber-800">
+                  {codIneligibleLines
+                    .map(
+                      (line) =>
+                        `${line.title} (₹${line._unitPrice.toLocaleString("en-IN")})`
+                    )
+                    .join(", ")}
+                </p>
+              </div>
+            )}
+
             <div className="flex items-center justify-between">
               <h2 className="text-sm sm:text-base font-black uppercase tracking-wider text-gray-800">
                 Step 3: Select a Payment Method
@@ -1877,25 +1909,33 @@ const Cart = ({
 
             <div className="space-y-2">
               {PAYMENT_OPTIONS.map((option) => {
+                const disabled = option.isCod && !isCodEligible;
+                const active = paymentMethod === option.id && !disabled;
                 const Icon = option.icon;
-                const active = paymentMethod === option.id;
 
                 return (
                   <label
                     key={option.id}
-                    onClick={() => setPaymentMethod(option.id)}
-                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${
-                      active
-                        ? "border-orange-500 bg-orange-50/70 shadow-2xs"
-                        : "border-gray-200 hover:bg-gray-50"
+                    onClick={() => {
+                      if (!disabled) setPaymentMethod(option.id);
+                    }}
+                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition ${
+                      disabled
+                        ? "border-gray-200 bg-gray-100/80 opacity-60 cursor-not-allowed"
+                        : active
+                        ? "border-orange-500 bg-orange-50/70 shadow-2xs cursor-pointer"
+                        : "border-gray-200 hover:bg-gray-50 cursor-pointer"
                     }`}
                   >
                     <input
                       type="radio"
                       name="paymentMethod"
                       checked={active}
-                      onChange={() => setPaymentMethod(option.id)}
-                      className="mt-1 accent-orange-600 cursor-pointer"
+                      disabled={disabled}
+                      onChange={() => {
+                        if (!disabled) setPaymentMethod(option.id);
+                      }}
+                      className="mt-1 accent-orange-600 disabled:cursor-not-allowed cursor-pointer"
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
@@ -1909,23 +1949,10 @@ const Cart = ({
                         />
                       </div>
                       <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
-                        {option.subtitle}
+                        {disabled
+                          ? `Not eligible — cart has item(s) above ₹${COD_MAX_ITEM_PRICE}`
+                          : option.subtitle}
                       </p>
-
-                      {active && option.needsUpiInput && (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="mt-2 pt-2 border-t border-orange-200/70"
-                        >
-                          <input
-                            type="text"
-                            value={upiId}
-                            onChange={(e) => setUpiId(e.target.value)}
-                            placeholder="Enter UPI ID (e.g. name@okaxis) — Optional"
-                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-orange-500"
-                          />
-                        </div>
-                      )}
                     </div>
                   </label>
                 );
