@@ -70,6 +70,45 @@ const variantSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const scentVolumeOptionSchema = new mongoose.Schema(
+  {
+    volumeMl: { type: Number, required: true, min: 1 }, // e.g. 50, 100
+    label: { type: String, required: true, trim: true }, // e.g. "100ml"
+    price: { type: Number, default: 0, min: 0 },
+    mrp: { type: Number, default: 0, min: 0 },
+    stock: { type: Number, default: 0, min: 0 },
+    inStock: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
+
+const scentVariantSchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true }, // e.g. "Midnight Oud", "Aqua Citrus"
+    family: { type: String, default: "", trim: true }, // e.g. "Woody", "Fresh", "Floral", "Oriental"
+    concentration: { type: String, default: "EDP", trim: true }, // e.g. "EDP", "EDT", "Attar"
+    topNotes: { type: [String], default: [] },
+    heartNotes: { type: [String], default: [] },
+    baseNotes: { type: [String], default: [] },
+    hex: { type: String, default: "", trim: true }, // Swatch color
+    stock: { type: Number, default: 0, min: 0 },
+    image: {
+      type: String,
+      default: "",
+      trim: true,
+      validate: {
+        validator: (val) => !val || isSafeMediaValue(val),
+        message: "Unsafe smell variant image URL is not allowed",
+      },
+    },
+    volumeOptions: {
+      type: [scentVolumeOptionSchema],
+      default: [],
+    },
+  },
+  { _id: false }
+);
+
 const couponSchema = new mongoose.Schema(
   {
     code: {
@@ -158,6 +197,7 @@ const productSchema = new mongoose.Schema(
       default: [],
     },
     variants: { type: [variantSchema], default: [] },
+    smellVariants: { type: [scentVariantSchema], default: [] },
     storage: { type: String, default: "Standard", trim: true },
     connectivity: { type: String, default: "Standard", trim: true },
     processor: { type: String, default: "", trim: true },
@@ -186,6 +226,25 @@ const productSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+const cleanNoteList = (val) => {
+  const arr = Array.isArray(val)
+    ? val
+    : typeof val === "string"
+    ? val.split(",")
+    : [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of arr) {
+    const clean = String(entry || "").trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+};
+
 productSchema.pre("validate", function normalizeOffersAndCoupons(next) {
   if (Array.isArray(this.coupons)) {
     const seen = new Set();
@@ -196,10 +255,12 @@ productSchema.pre("validate", function normalizeOffersAndCoupons(next) {
         .toUpperCase();
       if (!code || seen.has(code)) continue;
       seen.add(code);
+      const discountType = c?.discountType === "percent" ? "percent" : "flat";
+      const rawVal = Math.max(0, Number(c?.discountValue) || 0);
       cleaned.push({
         code,
-        discountType: c?.discountType === "percent" ? "percent" : "flat",
-        discountValue: Math.max(0, Number(c?.discountValue) || 0),
+        discountType,
+        discountValue: discountType === "percent" ? Math.min(100, rawVal) : rawVal,
         minOrderValue: Math.max(0, Number(c?.minOrderValue) || 0),
         maxDiscount: Math.max(0, Number(c?.maxDiscount) || 0),
         isActive: c?.isActive !== false,
@@ -208,6 +269,52 @@ productSchema.pre("validate", function normalizeOffersAndCoupons(next) {
     }
     this.coupons = cleaned;
   }
+
+  if (Array.isArray(this.smellVariants)) {
+    this.smellVariants = this.smellVariants
+      .map((sv) => {
+        const name = String(sv?.name || "").trim();
+        if (!name) return null;
+        const volumes = Array.isArray(sv?.volumeOptions)
+          ? sv.volumeOptions
+              .map((v) => {
+                const volumeMl = Math.max(1, Number(v?.volumeMl) || 0);
+                const price = Math.max(0, Number(v?.price) || 0);
+                const mrp = Math.max(price, Number(v?.mrp) || price);
+                const stock = Math.max(0, Number(v?.stock) || 0);
+                return {
+                  volumeMl,
+                  label: String(v?.label || `${volumeMl}ml`).trim(),
+                  price,
+                  mrp,
+                  stock,
+                  inStock: v?.inStock !== false && stock > 0,
+                };
+              })
+              .filter((v) => v.volumeMl > 0)
+          : [];
+
+        const computedStock =
+          volumes.length > 0
+            ? volumes.reduce((sum, v) => sum + v.stock, 0)
+            : Math.max(0, Number(sv?.stock) || 0);
+
+        return {
+          name,
+          family: String(sv?.family || "").trim(),
+          concentration: String(sv?.concentration || "EDP").trim(),
+          topNotes: cleanNoteList(sv?.topNotes),
+          heartNotes: cleanNoteList(sv?.heartNotes),
+          baseNotes: cleanNoteList(sv?.baseNotes),
+          hex: String(sv?.hex || "").trim(),
+          stock: computedStock,
+          image: String(sv?.image || "").trim(),
+          volumeOptions: volumes,
+        };
+      })
+      .filter(Boolean);
+  }
+
   next();
 });
 

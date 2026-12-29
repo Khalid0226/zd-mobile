@@ -16,6 +16,9 @@ const ADMIN_PRODUCTS_CACHE_KEY = "zd_admin_products_cache_v1";
 const MAX_PRODUCT_COUPONS = 3;
 const emptyImages = ["", "", "", "", "", ""];
 
+const isPerfumeCategoryName = (category = "") =>
+  /perfume|fragrance|attar|mist|cologne/i.test(String(category || ""));
+
 const createEmptyCoupon = () => ({
   code: "",
   discountType: "flat",
@@ -29,6 +32,39 @@ const createEmptyVariant = (defaultStock = "10") => ({
   label: "",
   priceDelta: "0",
   stock: String(defaultStock ?? "10"),
+});
+
+const createEmptyVolumeOption = (
+  volumeMl = "100",
+  basePrice = "",
+  baseMrp = "",
+  defaultStock = "10"
+) => ({
+  volumeMl: String(volumeMl ?? "100"),
+  label: `${String(volumeMl ?? "100")}ml`,
+  price: String(basePrice ?? ""),
+  mrp: String(baseMrp ?? ""),
+  stock: String(defaultStock ?? "10"),
+});
+
+const createEmptySmellVariant = (
+  basePrice = "",
+  baseMrp = "",
+  defaultStock = "10"
+) => ({
+  name: "",
+  family: "Woody",
+  concentration: "EDP",
+  hex: "#1C1C1E",
+  image: "",
+  topNotesText: "",
+  heartNotesText: "",
+  baseNotesText: "",
+  stock: String(defaultStock ?? "10"),
+  volumeOptions: [
+    createEmptyVolumeOption("50", basePrice, baseMrp, defaultStock),
+    createEmptyVolumeOption("100", basePrice, baseMrp, defaultStock),
+  ],
 });
 
 const createEmptyRamRomOption = (
@@ -55,9 +91,7 @@ const createEmptyColorOption = (
   hex: "",
   stock: String(defaultStock ?? "10"),
   image: image || "",
-  ramRomOptions: [
-    createEmptyRamRomOption(basePrice, baseMrp, defaultStock),
-  ],
+  ramRomOptions: [createEmptyRamRomOption(basePrice, baseMrp, defaultStock)],
 });
 
 const parseStrictInt = (val, fallback = 0) => {
@@ -129,6 +163,7 @@ const initialFormState = {
   colorsText: "",
   colorImages: {},
   colorOptions: [],
+  smellVariants: [],
   storage: "",
   connectivity: "",
   processor: "",
@@ -165,13 +200,60 @@ const extractInitialImages = (found) => {
 const extractInitialCoupons = (found) => {
   if (!Array.isArray(found?.coupons)) return [];
   return found.coupons.slice(0, MAX_PRODUCT_COUPONS).map((c) => ({
-    code: String(c?.code || "").trim().toUpperCase(),
+    code: String(c?.code || "")
+      .trim()
+      .toUpperCase(),
     discountType: c?.discountType === "percent" ? "percent" : "flat",
     discountValue: String(c?.discountValue ?? ""),
     minOrderValue: String(c?.minOrderValue ?? 0),
     maxDiscount: String(c?.maxDiscount ?? 0),
     isActive: c?.isActive !== false,
   }));
+};
+
+const extractInitialSmellVariants = (
+  found,
+  basePrice = "",
+  baseMrp = "",
+  baseStock = 10
+) => {
+  if (!Array.isArray(found?.smellVariants) || found.smellVariants.length === 0) {
+    return [];
+  }
+  return found.smellVariants
+    .map((sv) => {
+      if (!sv || typeof sv !== "object") return null;
+      const name = String(sv.name || "").trim();
+      if (!name) return null;
+      const vols =
+        Array.isArray(sv.volumeOptions) && sv.volumeOptions.length > 0
+          ? sv.volumeOptions.map((v) => ({
+              volumeMl: String(v?.volumeMl ?? "100"),
+              label: String(v?.label || `${v?.volumeMl || 100}ml`),
+              price: String(v?.price ?? basePrice),
+              mrp: String(v?.mrp ?? baseMrp),
+              stock: String(parseStrictInt(v?.stock, baseStock)),
+            }))
+          : [createEmptyVolumeOption("100", basePrice, baseMrp, baseStock)];
+
+      return {
+        name,
+        family: String(sv.family || "Woody"),
+        concentration: String(sv.concentration || "EDP"),
+        hex: String(sv.hex || "#1C1C1E"),
+        image: String(sv.image || ""),
+        topNotesText: Array.isArray(sv.topNotes) ? sv.topNotes.join(", ") : "",
+        heartNotesText: Array.isArray(sv.heartNotes)
+          ? sv.heartNotes.join(", ")
+          : "",
+        baseNotesText: Array.isArray(sv.baseNotes)
+          ? sv.baseNotes.join(", ")
+          : "",
+        stock: String(parseStrictInt(sv.stock, baseStock)),
+        volumeOptions: vols,
+      };
+    })
+    .filter(Boolean);
 };
 
 const extractInitialVariants = (found, basePriceNum = 0, baseStockNum = 10) => {
@@ -287,13 +369,7 @@ const extractInitialColorOptions = (
                   };
                 })
                 .filter(Boolean)
-            : [
-                createEmptyRamRomOption(
-                  basePrice,
-                  baseMrp,
-                  String(colStock)
-                ),
-              ];
+            : [createEmptyRamRomOption(basePrice, baseMrp, String(colStock))];
 
         return {
           name,
@@ -366,6 +442,12 @@ const mapProductToFormState = (found) => {
       found,
       colorsList,
       colorImagesMap,
+      String(found.price ?? found.sellingPrice ?? ""),
+      existingMrp ? String(existingMrp) : "",
+      existingStock
+    ),
+    smellVariants: extractInitialSmellVariants(
+      found,
       String(found.price ?? found.sellingPrice ?? ""),
       existingMrp ? String(existingMrp) : "",
       existingStock
@@ -452,10 +534,7 @@ const AddProduct = () => {
   const navigate = useNavigate();
   const isEditMode = Boolean(id);
 
-  const decodedId = useMemo(
-    () => (id ? decodeURIComponent(id) : ""),
-    [id]
-  );
+  const decodedId = useMemo(() => (id ? decodeURIComponent(id) : ""), [id]);
 
   const initialEditProduct = useMemo(() => {
     if (!isEditMode) return null;
@@ -482,6 +561,7 @@ const AddProduct = () => {
       : {
           ...initialFormState,
           coupons: [],
+          smellVariants: [],
           descriptionLines: [""],
           colorOptions: [],
           variants: [createEmptyVariant("10")],
@@ -499,6 +579,7 @@ const AddProduct = () => {
       setFormData({
         ...initialFormState,
         coupons: [],
+        smellVariants: [],
         descriptionLines: [""],
         colorOptions: [],
         variants: [createEmptyVariant("10")],
@@ -633,6 +714,19 @@ const AddProduct = () => {
     const { name, value } = e.target;
     if (errorMsg) setErrorMsg("");
 
+    if (name === "category") {
+      setFormData((prev) => ({
+        ...prev,
+        category: value,
+        smellVariants:
+          isPerfumeCategoryName(value) &&
+          (!Array.isArray(prev.smellVariants) || prev.smellVariants.length === 0)
+            ? [createEmptySmellVariant(prev.price, prev.mrp, prev.stock || "10")]
+            : prev.smellVariants,
+      }));
+      return;
+    }
+
     if (name === "color") {
       setFormData((prev) => ({ ...prev, color: value }));
       return;
@@ -657,6 +751,119 @@ const AddProduct = () => {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // Smell Variant handlers
+  const handleAddSmellVariant = () => {
+    if (errorMsg) setErrorMsg("");
+    setFormData((prev) => ({
+      ...prev,
+      smellVariants: [
+        ...(prev.smellVariants || []),
+        createEmptySmellVariant(prev.price, prev.mrp, prev.stock || "10"),
+      ],
+    }));
+  };
+
+  const handleRemoveSmellVariant = (idx) => {
+    if (errorMsg) setErrorMsg("");
+    setFormData((prev) => ({
+      ...prev,
+      smellVariants: (prev.smellVariants || []).filter((_, i) => i !== idx),
+    }));
+  };
+
+  const handleSmellFieldChange = (idx, field, value) => {
+    if (errorMsg) setErrorMsg("");
+    setFormData((prev) => ({
+      ...prev,
+      smellVariants: (prev.smellVariants || []).map((sv, i) =>
+        i === idx ? { ...sv, [field]: value } : sv
+      ),
+    }));
+  };
+
+  const handleSmellFileUpload = (idx, file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        handleSmellFieldChange(idx, "image", reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAddVolumeRow = (svIdx) => {
+    setFormData((prev) => ({
+      ...prev,
+      smellVariants: (prev.smellVariants || []).map((sv, i) =>
+        i === svIdx
+          ? {
+              ...sv,
+              volumeOptions: [
+                ...(sv.volumeOptions || []),
+                createEmptyVolumeOption(
+                  "150",
+                  prev.price,
+                  prev.mrp,
+                  prev.stock || "10"
+                ),
+              ],
+            }
+          : sv
+      ),
+    }));
+  };
+
+  const handleRemoveVolumeRow = (svIdx, vIdx) => {
+    setFormData((prev) => ({
+      ...prev,
+      smellVariants: (prev.smellVariants || []).map((sv, i) => {
+        if (i !== svIdx) return sv;
+        const nextVols = (sv.volumeOptions || []).filter((_, j) => j !== vIdx);
+        return {
+          ...sv,
+          volumeOptions:
+            nextVols.length > 0
+              ? nextVols
+              : [
+                  createEmptyVolumeOption(
+                    "100",
+                    prev.price,
+                    prev.mrp,
+                    prev.stock || "10"
+                  ),
+                ],
+        };
+      }),
+    }));
+  };
+
+  const handleVolumeFieldChange = (svIdx, vIdx, field, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      smellVariants: (prev.smellVariants || []).map((sv, i) => {
+        if (i !== svIdx) return sv;
+        const nextVols = (sv.volumeOptions || []).map((v, j) => {
+          if (j !== vIdx) return v;
+          const updated = { ...v, [field]: value };
+          if (field === "volumeMl") {
+            updated.label = `${String(value || "").replace(/\D/g, "") || "100"}ml`;
+          }
+          return updated;
+        });
+        const sumStock = nextVols.reduce(
+          (acc, row) => acc + parseStrictInt(row.stock, 0),
+          0
+        );
+        return {
+          ...sv,
+          stock: String(sumStock),
+          volumeOptions: nextVols,
+        };
+      }),
+    }));
+  };
+
   const handleAddCouponRow = () => {
     if (errorMsg) setErrorMsg("");
     setFormData((prev) => {
@@ -674,7 +881,8 @@ const AddProduct = () => {
         i === idx
           ? {
               ...c,
-              [field]: field === "code" ? String(value || "").toUpperCase() : value,
+              [field]:
+                field === "code" ? String(value || "").toUpperCase() : value,
             }
           : c
       ),
@@ -974,7 +1182,9 @@ const AddProduct = () => {
     const seenCouponCodes = new Set();
     const cleanCoupons = [];
     for (const c of Array.isArray(formData.coupons) ? formData.coupons : []) {
-      const code = String(c?.code || "").trim().toUpperCase();
+      const code = String(c?.code || "")
+        .trim()
+        .toUpperCase();
       if (!code || seenCouponCodes.has(code)) continue;
       seenCouponCodes.add(code);
       const discountType = c?.discountType === "percent" ? "percent" : "flat";
@@ -989,6 +1199,61 @@ const AddProduct = () => {
       });
       if (cleanCoupons.length >= MAX_PRODUCT_COUPONS) break;
     }
+
+    const parsedSmellVariants = (formData.smellVariants || [])
+      .map((sv) => {
+        const name = String(sv?.name || "").trim();
+        if (!name) return null;
+
+        const splitNotes = (txt) =>
+          String(txt || "")
+            .split(",")
+            .map((n) => n.trim())
+            .filter(Boolean);
+
+        const volumeOptions = (sv?.volumeOptions || [])
+          .map((v) => {
+            const volumeMl = parseStrictInt(v?.volumeMl, 0);
+            if (volumeMl <= 0) return null;
+            const vPrice = Math.max(
+              0,
+              Number(v?.price !== "" ? v.price : priceNum) || priceNum
+            );
+            const vMrp = Math.max(
+              vPrice,
+              Number(v?.mrp !== "" ? v.mrp : mrpNum) || mrpNum
+            );
+            const vStock = parseStrictInt(v?.stock, 0);
+            return {
+              volumeMl,
+              label: String(v?.label || `${volumeMl}ml`).trim(),
+              price: vPrice,
+              mrp: vMrp,
+              stock: vStock,
+              inStock: vStock > 0,
+            };
+          })
+          .filter(Boolean);
+
+        const svStock =
+          volumeOptions.length > 0
+            ? volumeOptions.reduce((s, r) => s + r.stock, 0)
+            : parseStrictInt(sv?.stock, stockNum);
+
+        return {
+          name,
+          family: String(sv?.family || "").trim(),
+          concentration: String(sv?.concentration || "EDP").trim(),
+          topNotes: splitNotes(sv?.topNotesText),
+          heartNotes: splitNotes(sv?.heartNotesText),
+          baseNotes: splitNotes(sv?.baseNotesText),
+          hex: String(sv?.hex || "").trim(),
+          stock: svStock,
+          image: String(sv?.image || "").trim(),
+          volumeOptions,
+        };
+      })
+      .filter(Boolean);
 
     const parsedColors = buildUniqueColorList(
       formData.color,
@@ -1011,8 +1276,7 @@ const AddProduct = () => {
       .map((col) => {
         const name = String(col?.name || "").trim();
         if (!name) return null;
-        const colImage =
-          String(col?.image || cleanColorImages[name] || "").trim();
+        const colImage = String(col?.image || cleanColorImages[name] || "").trim();
 
         const ramRomList = (col?.ramRomOptions || [])
           .map((opt) => {
@@ -1082,9 +1346,16 @@ const AddProduct = () => {
       (sum, c) => sum + parseStrictInt(c.stock, 0),
       0
     );
+    const totalStockFromSmells = parsedSmellVariants.reduce(
+      (sum, sv) => sum + parseStrictInt(sv.stock, 0),
+      0
+    );
+
     const finalStockNum =
       parsedColorOptions.length > 0 && totalStockFromColors > 0
         ? totalStockFromColors
+        : parsedSmellVariants.length > 0 && totalStockFromSmells > 0
+        ? totalStockFromSmells
         : stockNum;
 
     const processor = formData.processor.trim();
@@ -1111,6 +1382,11 @@ const AddProduct = () => {
       ...(primaryColor && { colorVariant: primaryColor }),
       ...(parsedColors.length > 0 && {
         availableColors: parsedColors.join(", "),
+      }),
+      ...(parsedSmellVariants.length > 0 && {
+        smellVariantsList: parsedSmellVariants
+          .map((sv) => `${sv.name} (${sv.concentration})`)
+          .join(" | "),
       }),
       ...(parsedVariants.length > 0 && {
         variantsList: parsedVariants
@@ -1154,6 +1430,7 @@ const AddProduct = () => {
       colors: parsedColors,
       colorImages: cleanColorImages,
       colorOptions: parsedColorOptions,
+      smellVariants: parsedSmellVariants,
       variants: parsedVariants,
       storage: formData.storage.trim() || "Standard",
       connectivity: formData.connectivity.trim() || "Standard",
@@ -1174,10 +1451,7 @@ const AddProduct = () => {
 
     try {
       if (isEditMode) {
-        const { data } = await api.put(
-          `/admin/products/${decodedId}`,
-          payload
-        );
+        const { data } = await api.put(`/admin/products/${decodedId}`, payload);
         updateProductInCache(
           data?.product || { ...payload, _id: decodedId },
           decodedId
@@ -1238,6 +1512,11 @@ const AddProduct = () => {
     );
   }
 
+  const isPerfume = isPerfumeCategoryName(formData.category);
+  const smellRows = Array.isArray(formData.smellVariants)
+    ? formData.smellVariants
+    : [];
+
   const activeDescriptionLines = Array.isArray(formData.descriptionLines)
     ? formData.descriptionLines
     : hydrateDescriptionLines(formData.description);
@@ -1265,8 +1544,8 @@ const AddProduct = () => {
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
             {isEditMode
-              ? "Product details, stock, pricing, colour-wise images, RAM/ROM variants, specs, aur gallery update karein"
-              : "ZD Mobile & Accessories catalog mein naya product add karein (3 images required, 3 optional)"}
+              ? "Product details, stock, pricing, colour-wise images, smell variants, coupons aur gallery update karein"
+              : "ZD Mobile & Accessories catalog mein naya product ya perfume add karein (3 images required, 3 optional)"}
           </p>
         </div>
       </div>
@@ -1310,7 +1589,7 @@ const AddProduct = () => {
                   required
                   value={formData.title}
                   onChange={handleChange}
-                  placeholder="e.g. Apple iPhone 17 (256 GB)"
+                  placeholder="e.g. Apple iPhone 17 / Midnight Oud EDP"
                   className="w-full h-10 border border-gray-300 rounded-xl px-3.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition"
                 />
               </div>
@@ -1324,7 +1603,7 @@ const AddProduct = () => {
                   name="model"
                   value={formData.model}
                   onChange={handleChange}
-                  placeholder="e.g. SM-S938B / A3290"
+                  placeholder="e.g. SM-S938B / ZDP-100"
                   className="w-full h-10 border border-gray-300 rounded-xl px-3.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition"
                 />
               </div>
@@ -1340,7 +1619,7 @@ const AddProduct = () => {
                   name="brand"
                   value={formData.brand}
                   onChange={handleChange}
-                  placeholder="e.g. Apple / Samsung"
+                  placeholder="e.g. Apple / ZD Scents"
                   className="w-full h-10 border border-gray-300 rounded-xl px-3.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition"
                 />
               </div>
@@ -1359,6 +1638,9 @@ const AddProduct = () => {
                   <option value="Chargers & Cables">Chargers &amp; Cables</option>
                   <option value="Earbuds & Audio">Earbuds &amp; Audio</option>
                   <option value="Smartwatches">Smartwatches</option>
+                  <option value="Perfumes & Fragrances">
+                    Perfumes &amp; Fragrances
+                  </option>
                   <option value="Accessories">Accessories</option>
                 </select>
               </div>
@@ -1721,6 +2003,247 @@ const AddProduct = () => {
             </div>
           </section>
 
+          {/* Perfume / Smell Variants Builder */}
+          {isPerfume && (
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-orange-200 pb-2.5">
+                <div>
+                  <h2 className="text-sm font-black uppercase tracking-wider text-gray-900">
+                    Perfume Smell / Scent Variants
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    Har scent ka naam, family, concentration, notes aur 50ml/100ml price + stock set karein
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddSmellVariant}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-orange-600 hover:text-orange-700 bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-lg cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Smell Variant
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {smellRows.map((sv, svIdx) => (
+                  <div
+                    key={svIdx}
+                    className="rounded-xl border border-orange-200 bg-orange-50/30 p-4 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-gray-900">
+                        Scent #{svIdx + 1} (Stock: {sv.stock})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSmellVariant(svIdx)}
+                        className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                      <input
+                        type="text"
+                        value={sv.name}
+                        onChange={(e) =>
+                          handleSmellFieldChange(svIdx, "name", e.target.value)
+                        }
+                        placeholder="Scent Name (e.g. Midnight Oud)"
+                        className="h-9 border border-gray-300 bg-white rounded-lg px-3 text-xs font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={sv.family}
+                        onChange={(e) =>
+                          handleSmellFieldChange(svIdx, "family", e.target.value)
+                        }
+                        placeholder="Family (Woody / Fresh)"
+                        className="h-9 border border-gray-300 bg-white rounded-lg px-3 text-xs"
+                      />
+                      <select
+                        value={sv.concentration}
+                        onChange={(e) =>
+                          handleSmellFieldChange(
+                            svIdx,
+                            "concentration",
+                            e.target.value
+                          )
+                        }
+                        className="h-9 border border-gray-300 bg-white rounded-lg px-2.5 text-xs font-semibold"
+                      >
+                        <option value="EDP">EDP</option>
+                        <option value="EDT">EDT</option>
+                        <option value="Extrait">Extrait</option>
+                        <option value="Attar">Attar</option>
+                        <option value="Mist">Mist</option>
+                      </select>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={sv.hex}
+                          onChange={(e) =>
+                            handleSmellFieldChange(svIdx, "hex", e.target.value)
+                          }
+                          placeholder="#1C1C1E"
+                          className="w-full h-9 border border-gray-300 bg-white rounded-lg px-2.5 text-xs"
+                        />
+                        <label className="inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 bg-white border border-orange-200 px-2 h-9 rounded-lg cursor-pointer shrink-0">
+                          <Upload className="w-3 h-3" />
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              handleSmellFileUpload(svIdx, e.target.files?.[0]);
+                              e.target.value = "";
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <input
+                        type="text"
+                        value={sv.topNotesText}
+                        onChange={(e) =>
+                          handleSmellFieldChange(
+                            svIdx,
+                            "topNotesText",
+                            e.target.value
+                          )
+                        }
+                        placeholder="Top Notes (Bergamot, Lemon)"
+                        className="h-9 border border-gray-300 bg-white rounded-lg px-3 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={sv.heartNotesText}
+                        onChange={(e) =>
+                          handleSmellFieldChange(
+                            svIdx,
+                            "heartNotesText",
+                            e.target.value
+                          )
+                        }
+                        placeholder="Heart Notes (Rose, Jasmine)"
+                        className="h-9 border border-gray-300 bg-white rounded-lg px-3 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={sv.baseNotesText}
+                        onChange={(e) =>
+                          handleSmellFieldChange(
+                            svIdx,
+                            "baseNotesText",
+                            e.target.value
+                          )
+                        }
+                        placeholder="Base Notes (Oud, Amber, Musk)"
+                        className="h-9 border border-gray-300 bg-white rounded-lg px-3 text-xs"
+                      />
+                    </div>
+
+                    <div className="rounded-lg bg-white border border-gray-200 p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-extrabold uppercase text-gray-700">
+                          Volume Options (ml)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleAddVolumeRow(svIdx)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 bg-orange-50 border border-orange-200 px-2.5 py-1 rounded-lg cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" /> Add Volume
+                        </button>
+                      </div>
+
+                      {(sv.volumeOptions || []).map((v, vIdx) => (
+                        <div
+                          key={vIdx}
+                          className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center"
+                        >
+                          <input
+                            type="number"
+                            min="1"
+                            value={v.volumeMl}
+                            onChange={(e) =>
+                              handleVolumeFieldChange(
+                                svIdx,
+                                vIdx,
+                                "volumeMl",
+                                e.target.value
+                              )
+                            }
+                            placeholder="ml (100)"
+                            className="sm:col-span-2 h-8 border border-gray-300 rounded-md px-2 text-xs font-bold"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            value={v.price}
+                            onChange={(e) =>
+                              handleVolumeFieldChange(
+                                svIdx,
+                                vIdx,
+                                "price",
+                                e.target.value
+                              )
+                            }
+                            placeholder="Price (₹)"
+                            className="sm:col-span-4 h-8 border border-gray-300 rounded-md px-2.5 text-xs font-semibold tabular-nums"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            value={v.mrp}
+                            onChange={(e) =>
+                              handleVolumeFieldChange(
+                                svIdx,
+                                vIdx,
+                                "mrp",
+                                e.target.value
+                              )
+                            }
+                            placeholder="MRP (₹)"
+                            className="sm:col-span-3 h-8 border border-gray-300 rounded-md px-2.5 text-xs font-semibold tabular-nums"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            value={v.stock}
+                            onChange={(e) =>
+                              handleVolumeFieldChange(
+                                svIdx,
+                                vIdx,
+                                "stock",
+                                e.target.value
+                              )
+                            }
+                            placeholder="Stock"
+                            className="sm:col-span-2 h-8 border border-gray-300 rounded-md px-2 text-xs font-semibold tabular-nums"
+                          />
+                          <div className="sm:col-span-1 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveVolumeRow(svIdx, vIdx)}
+                              className="p-1.5 text-gray-400 hover:text-red-600 rounded-md cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Section 3: Colours, Color-Wise RAM/ROM + Stock + Price/MRP, Processor, Battery, Camera & Pixel */}
           <section className="space-y-4">
             <div className="border-b border-gray-100 pb-2.5">
@@ -1799,7 +2322,6 @@ const AddProduct = () => {
               </div>
             </div>
 
-            {/* Per-Colour Photo + RAM/ROM + Price/MRP + Stock */}
             {(formData.colorOptions || []).length > 0 && (
               <div className="rounded-xl border border-orange-200/80 bg-orange-50/40 p-4 space-y-4">
                 <div>
@@ -2027,7 +2549,6 @@ const AddProduct = () => {
               </div>
             )}
 
-            {/* Processor, Battery mAh, Camera & Pixel */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-gray-700 mb-1.5">
@@ -2090,7 +2611,6 @@ const AddProduct = () => {
               </div>
             </div>
 
-            {/* Dynamic Variants Builder (RAM/ROM, Size, Strap, Style/Edition) */}
             <div className="rounded-xl border border-gray-200 bg-gray-50/60 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>

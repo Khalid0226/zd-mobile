@@ -44,6 +44,25 @@ const isSafeMediaUrl = (rawUrl = "") => {
   );
 };
 
+const normalizeStringList = (val) => {
+  const arr = Array.isArray(val)
+    ? val
+    : typeof val === "string"
+    ? val.split(",")
+    : [];
+  const seen = new Set();
+  const out = [];
+  for (const item of arr) {
+    const clean = String(item || "").trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+};
+
 const normalizeCoupons = (rawCoupons = []) => {
   if (!Array.isArray(rawCoupons)) return [];
   const seen = new Set();
@@ -76,6 +95,93 @@ const normalizeCoupons = (rawCoupons = []) => {
   }
 
   return result;
+};
+
+const normalizeSmellVariants = (
+  rawSmellVariants = [],
+  basePrice = 0,
+  baseMrp = 0,
+  fallbackStock = 0
+) => {
+  if (!Array.isArray(rawSmellVariants)) return [];
+
+  return rawSmellVariants
+    .map((sv) => {
+      if (!sv || typeof sv !== "object") return null;
+      const name = String(sv.name || sv.label || sv.title || "").trim();
+      if (!name) return null;
+
+      const rawImg = String(sv.image || "").trim();
+      const image = isSafeMediaUrl(rawImg) ? rawImg : "";
+
+      const rawVolumes = Array.isArray(sv.volumeOptions)
+        ? sv.volumeOptions
+        : Array.isArray(sv.volumes)
+        ? sv.volumes
+        : [];
+
+      let hasVolumeStock = false;
+      let volumeStockSum = 0;
+
+      const volumeOptions = rawVolumes
+        .map((v) => {
+          if (!v || typeof v !== "object") return null;
+          const volumeMl = toNonNegInt(
+            v.volumeMl ?? v.ml ?? String(v.label || "").replace(/\D/g, ""),
+            0
+          );
+          if (volumeMl <= 0) return null;
+
+          const label = String(v.label || `${volumeMl}ml`).trim();
+          const price = toNonNegNumber(v.price, basePrice);
+          const mrp = Math.max(price, toNonNegNumber(v.mrp, baseMrp));
+
+          const hasExplicitVStock =
+            v.stock !== undefined &&
+            v.stock !== null &&
+            String(v.stock).trim() !== "" &&
+            Number.isFinite(Number(v.stock));
+
+          const vStock = hasExplicitVStock
+            ? toNonNegInt(v.stock, fallbackStock)
+            : v.inStock === false
+            ? 0
+            : fallbackStock;
+
+          if (hasExplicitVStock) {
+            hasVolumeStock = true;
+            volumeStockSum += vStock;
+          }
+
+          return {
+            volumeMl,
+            label,
+            price,
+            mrp,
+            stock: vStock,
+            inStock: vStock > 0,
+          };
+        })
+        .filter(Boolean);
+
+      const svStock = hasVolumeStock
+        ? volumeStockSum
+        : toNonNegInt(sv.stock, fallbackStock);
+
+      return {
+        name,
+        family: String(sv.family || "").trim(),
+        concentration: String(sv.concentration || "EDP").trim(),
+        topNotes: normalizeStringList(sv.topNotes),
+        heartNotes: normalizeStringList(sv.heartNotes),
+        baseNotes: normalizeStringList(sv.baseNotes),
+        hex: String(sv.hex || "").trim(),
+        stock: svStock,
+        image,
+        volumeOptions,
+      };
+    })
+    .filter(Boolean);
 };
 
 const normalizeColorImagesObject = (rawMap) => {
@@ -230,6 +336,15 @@ const hydrateProductMediaWithCloudinary = async (payload = {}) => {
       )
     : [];
 
+  const resolvedSmellVariants = Array.isArray(payload.smellVariants)
+    ? await Promise.all(
+        payload.smellVariants.map(async (sv) => ({
+          ...sv,
+          image: sv.image ? await upload(sv.image) : "",
+        }))
+      )
+    : [];
+
   const resolvedColorImages = {};
   const rawColorImgEntries = Object.entries(payload.colorImages || {});
   for (const [colorName, imgVal] of rawColorImgEntries) {
@@ -253,6 +368,7 @@ const hydrateProductMediaWithCloudinary = async (payload = {}) => {
     images: finalGallery,
     colorImages: resolvedColorImages,
     colorOptions: resolvedColorOptions,
+    smellVariants: resolvedSmellVariants,
   };
 };
 
@@ -281,6 +397,13 @@ const buildProductPayload = (body = {}) => {
 
   const normalizedColorOptions = normalizeColorOptions(
     body.colorOptions,
+    priceNum,
+    mrpNum,
+    rawStockNum
+  );
+
+  const normalizedSmellVariants = normalizeSmellVariants(
+    body.smellVariants,
     priceNum,
     mrpNum,
     rawStockNum
@@ -364,8 +487,18 @@ const buildProductPayload = (body = {}) => {
     0
   );
 
+  const hasSmellStock = normalizedSmellVariants.some(
+    (sv) => toNonNegInt(sv.stock, 0) > 0
+  );
+  const smellStockSum = normalizedSmellVariants.reduce(
+    (sum, sv) => sum + toNonNegInt(sv.stock, 0),
+    0
+  );
+
   const finalStockNum = hasColorOptionStock
     ? colorOptionStockSum
+    : hasSmellStock
+    ? smellStockSum
     : hasVariantStock
     ? variantStockSum
     : rawStockNum;
@@ -421,6 +554,7 @@ const buildProductPayload = (body = {}) => {
     colorImages: colorImagesMap,
     colorOptions: normalizedColorOptions,
     variants: variantsList,
+    smellVariants: normalizedSmellVariants,
     storage: String(body.storage ?? "").trim() || "Standard",
     connectivity: String(body.connectivity ?? "").trim() || "Standard",
     processor,
