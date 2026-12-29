@@ -334,6 +334,24 @@ const extractProductsList = (data) => {
   return [];
 };
 
+const computeCouponDiscount = (coupon, eligibleSubtotal) => {
+  if (!coupon || eligibleSubtotal <= 0) return 0;
+  const minOrder = Math.max(0, Number(coupon.minOrderValue) || 0);
+  if (eligibleSubtotal < minOrder) return 0;
+
+  const value = Math.max(0, Number(coupon.discountValue) || 0);
+  if (value <= 0) return 0;
+
+  if (coupon.discountType === "percent") {
+    const raw = (eligibleSubtotal * value) / 100;
+    const cap = Math.max(0, Number(coupon.maxDiscount) || 0);
+    const capped = cap > 0 ? Math.min(raw, cap) : raw;
+    return Math.min(eligibleSubtotal, Math.round(capped));
+  }
+
+  return Math.min(eligibleSubtotal, Math.round(value));
+};
+
 const getAllIndiaDeliveryEstimate = (rawPincode = "", subtotal = 0) => {
   const pin = String(rawPincode).replace(/\D/g, "").slice(0, 6);
   const isComplete = pin.length === 6 && !pin.startsWith("0");
@@ -473,9 +491,11 @@ const loadRazorpayCheckoutScript = () =>
       `script[src="${RAZORPAY_SCRIPT_SRC}"]`
     );
     if (existing) {
-      existing.addEventListener("load", () => resolve(Boolean(window.Razorpay)), {
-        once: true,
-      });
+      existing.addEventListener(
+        "load",
+        () => resolve(Boolean(window.Razorpay)),
+        { once: true }
+      );
       existing.addEventListener("error", () => resolve(false), { once: true });
       return;
     }
@@ -511,6 +531,7 @@ const Cart = ({
   const [orderNote, setOrderNote] = useState("");
   const [paymentMethod, setPaymentMethod] = useState(PAYMENT_OPTIONS[0].id);
   const [couponInput, setCouponInput] = useState("");
+  const [appliedCouponCode, setAppliedCouponCode] = useState("");
   const [couponDiscount, setCouponDiscount] = useState(0);
   const [couponMessage, setCouponMessage] = useState("");
   const [savedItems, setSavedItems] = useState([]);
@@ -648,6 +669,41 @@ const Cart = ({
     [cart, catalogProducts]
   );
 
+  // Extract real coupons from cart items (with catalog fallback)
+  const availableProductCoupons = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+
+    for (const line of cartLines) {
+      const matchedCatalog = catalogProducts.find(
+        (p) => String(p?._id || p?.id || "") === line._itemId
+      );
+      const rawCoupons = Array.isArray(line?.coupons) && line.coupons.length > 0
+        ? line.coupons
+        : Array.isArray(matchedCatalog?.coupons)
+        ? matchedCatalog.coupons
+        : [];
+
+      for (const c of rawCoupons) {
+        if (!c || typeof c !== "object" || c.isActive === false) continue;
+        const code = String(c.code || "").trim().toUpperCase();
+        if (!code || seen.has(code)) continue;
+        seen.add(code);
+        list.push({
+          code,
+          discountType: c.discountType === "percent" ? "percent" : "flat",
+          discountValue: Math.max(0, Number(c.discountValue) || 0),
+          minOrderValue: Math.max(0, Number(c.minOrderValue) || 0),
+          maxDiscount: Math.max(0, Number(c.maxDiscount) || 0),
+          eligibleSubtotal: line._lineTotal,
+          productTitle: line.title || line.name || "Product",
+        });
+      }
+    }
+
+    return list;
+  }, [cartLines, catalogProducts]);
+
   const codIneligibleLines = useMemo(
     () => cartLines.filter((line) => line._unitPrice > COD_MAX_ITEM_PRICE),
     [cartLines]
@@ -678,6 +734,31 @@ const Cart = ({
   const totalItems = cartLines.reduce((sum, line) => sum + line._qty, 0);
   const subtotal = cartLines.reduce((sum, line) => sum + line._lineTotal, 0);
   const mrpTotal = cartLines.reduce((sum, line) => sum + line._lineMrpTotal, 0);
+
+  // Re-validate applied coupon when cart changes
+  useEffect(() => {
+    if (!appliedCouponCode) return;
+    const matched = availableProductCoupons.find(
+      (c) => c.code === appliedCouponCode
+    );
+    if (!matched) {
+      setAppliedCouponCode("");
+      setCouponDiscount(0);
+      setCouponMessage("Coupon removed — no longer eligible for current cart.");
+      return;
+    }
+    const eligibleBase = Math.max(matched.eligibleSubtotal, subtotal);
+    const nextDiscount = computeCouponDiscount(matched, eligibleBase);
+    if (nextDiscount <= 0) {
+      setAppliedCouponCode("");
+      setCouponDiscount(0);
+      setCouponMessage(
+        `Minimum order ₹${matched.minOrderValue} required for ${matched.code}.`
+      );
+    } else {
+      setCouponDiscount(nextDiscount);
+    }
+  }, [appliedCouponCode, availableProductCoupons, subtotal]);
 
   const deliveryEstimate = getAllIndiaDeliveryEstimate(pincode, subtotal);
   const itemDiscount = Math.max(0, mrpTotal - subtotal);
@@ -777,19 +858,51 @@ const Cart = ({
   };
 
   const applyCoupon = (codeOverride) => {
-    const code = (codeOverride || couponInput).trim().toUpperCase();
+    const code = String(codeOverride ?? couponInput)
+      .trim()
+      .toUpperCase();
     setCouponInput(code);
 
-    if (code === "ZD100" && subtotal >= 499) {
-      setCouponDiscount(100);
-      setCouponMessage("ZD100 applied • ₹100 off");
-    } else if (code === "GOMTIPUR50" && subtotal >= 299) {
-      setCouponDiscount(50);
-      setCouponMessage("GOMTIPUR50 applied • ₹50 off");
-    } else {
+    if (!code) {
+      setAppliedCouponCode("");
       setCouponDiscount(0);
-      setCouponMessage("Use ZD100 (₹499+) or GOMTIPUR50 (₹299+)");
+      setCouponMessage("Enter a product coupon code.");
+      return;
     }
+
+    const matched = availableProductCoupons.find((c) => c.code === code);
+    if (!matched) {
+      setAppliedCouponCode("");
+      setCouponDiscount(0);
+      setCouponMessage("Invalid or inactive coupon for items in your cart.");
+      return;
+    }
+
+    const eligibleBase = Math.max(matched.eligibleSubtotal, subtotal);
+    if (eligibleBase < matched.minOrderValue) {
+      setAppliedCouponCode("");
+      setCouponDiscount(0);
+      setCouponMessage(
+        `${matched.code} requires minimum order ₹${matched.minOrderValue.toLocaleString(
+          "en-IN"
+        )}`
+      );
+      return;
+    }
+
+    const disc = computeCouponDiscount(matched, eligibleBase);
+    if (disc <= 0) {
+      setAppliedCouponCode("");
+      setCouponDiscount(0);
+      setCouponMessage("Coupon could not be applied to this cart.");
+      return;
+    }
+
+    setAppliedCouponCode(matched.code);
+    setCouponDiscount(disc);
+    setCouponMessage(
+      `${matched.code} applied • ₹${disc.toLocaleString("en-IN")} off`
+    );
   };
 
   const handleQuickAdd = (product) => {
@@ -1031,6 +1144,8 @@ const Cart = ({
       return;
     }
 
+    const activeCouponCode = couponDiscount > 0 ? appliedCouponCode : "";
+
     const baseOrderPayload = {
       id: "ZD-" + Math.floor(100000 + Math.random() * 900000),
       createdAt: new Date().toLocaleString("en-IN"),
@@ -1078,7 +1193,7 @@ const Cart = ({
       mrpTotal,
       itemDiscount,
       subtotal,
-      couponCode: couponDiscount > 0 ? couponInput : "",
+      couponCode: activeCouponCode,
       couponDiscount,
       totalSavings,
       deliveryFee,
@@ -1517,35 +1632,72 @@ const Cart = ({
                 </div>
               </div>
 
-              <div className="space-y-1.5 bg-gray-50/90 border border-gray-200/80 rounded-xl p-3">
+              <div className="space-y-2 bg-gray-50/90 border border-gray-200/80 rounded-xl p-3">
                 <div className="flex items-center justify-between text-xs font-bold">
                   <span className="inline-flex items-center gap-1 text-gray-700">
                     <Tag className="w-3.5 h-3.5 text-orange-600" /> Coupon Code
                   </span>
-                  <div className="flex gap-1.5">
+                  {appliedCouponCode && couponDiscount > 0 && (
                     <button
                       type="button"
-                      onClick={() => applyCoupon("ZD100")}
-                      className="text-[10px] px-2 py-0.5 rounded bg-orange-100 text-orange-800 font-extrabold cursor-pointer hover:bg-orange-200 transition"
+                      onClick={() => {
+                        setAppliedCouponCode("");
+                        setCouponDiscount(0);
+                        setCouponInput("");
+                        setCouponMessage("Coupon removed.");
+                      }}
+                      className="text-[10px] text-red-600 hover:underline cursor-pointer"
                     >
-                      ZD100
+                      Remove
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => applyCoupon("GOMTIPUR50")}
-                      className="text-[10px] px-2 py-0.5 rounded bg-orange-100 text-orange-800 font-extrabold cursor-pointer hover:bg-orange-200 transition"
-                    >
-                      GOMTIPUR50
-                    </button>
-                  </div>
+                  )}
                 </div>
+
+                {availableProductCoupons.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {availableProductCoupons.map((c) => {
+                      const eligibleBase = Math.max(c.eligibleSubtotal, subtotal);
+                      const meetsMin = eligibleBase >= c.minOrderValue;
+                      const label =
+                        c.discountType === "percent"
+                          ? `${c.discountValue}% off`
+                          : `₹${c.discountValue} off`;
+                      const isApplied = appliedCouponCode === c.code;
+
+                      return (
+                        <button
+                          key={c.code}
+                          type="button"
+                          disabled={!meetsMin}
+                          onClick={() => applyCoupon(c.code)}
+                          title={
+                            meetsMin
+                              ? `Apply ${c.code} (${label})`
+                              : `Min order ₹${c.minOrderValue.toLocaleString(
+                                  "en-IN"
+                                )} required`
+                          }
+                          className={`text-[10px] px-2 py-0.5 rounded font-extrabold transition ${
+                            isApplied
+                              ? "bg-orange-500 text-white cursor-pointer"
+                              : meetsMin
+                              ? "bg-orange-100 text-orange-800 hover:bg-orange-200 cursor-pointer"
+                              : "bg-gray-200/80 text-gray-500 cursor-not-allowed"
+                          }`}
+                        >
+                          {c.code} ({label})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value)}
-                    placeholder="Enter coupon code"
+                    placeholder="Enter product coupon code"
                     className="flex-1 px-3 py-1.5 text-xs bg-white border border-gray-300 rounded-lg uppercase focus:outline-none focus:border-orange-500"
                   />
                   <button
@@ -1589,7 +1741,7 @@ const Cart = ({
 
                 {couponDiscount > 0 && (
                   <div className="flex justify-between text-emerald-700 font-semibold">
-                    <span>Coupon Discount ({couponInput})</span>
+                    <span>Coupon Discount ({appliedCouponCode})</span>
                     <span className="tabular-nums">
                       -₹{couponDiscount.toLocaleString("en-IN")}
                     </span>
