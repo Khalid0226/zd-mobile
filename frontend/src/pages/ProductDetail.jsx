@@ -12,6 +12,9 @@ import {
   Plus,
   CheckCircle2,
   Maximize2,
+  Tag,
+  Copy,
+  Check,
 } from "lucide-react";
 import api from "../api/axios";
 import ProductCard from "../components/ProductCard";
@@ -335,13 +338,36 @@ const getProductHighlights = (product) => {
     .filter(Boolean);
 };
 
+const getActiveCoupons = (product) => {
+  if (!Array.isArray(product?.coupons)) return [];
+  const seen = new Set();
+  const list = [];
+
+  for (const c of product.coupons) {
+    if (!c || typeof c !== "object" || c.isActive === false) continue;
+    const code = String(c.code || "").trim().toUpperCase();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    list.push({
+      code,
+      discountType: c.discountType === "percent" ? "percent" : "flat",
+      discountValue: Math.max(0, parseStrictNumber(c.discountValue, 0)),
+      minOrderValue: Math.max(0, parseStrictNumber(c.minOrderValue, 0)),
+      maxDiscount: Math.max(0, parseStrictNumber(c.maxDiscount, 0)),
+    });
+    if (list.length >= 3) break;
+  }
+  return list;
+};
+
 const getDetailRows = (
   product,
   effectivePrice,
   mrpPrice,
   selectedColor,
   selectedVariantLabel,
-  stockNum
+  stockNum,
+  activeCoupons = []
 ) => {
   if (!product) return [];
 
@@ -372,6 +398,13 @@ const getDetailRows = (
   pushRow("Category", product.category || "Accessories");
   pushRow("Model / Title", product.title || product.name);
   pushRow("Model Number", product.model || "");
+  pushRow("Offer / Campaign", product.offerTag || "");
+  pushRow(
+    "Available Coupons",
+    activeCoupons.length > 0
+      ? activeCoupons.map((c) => c.code).join(", ")
+      : ""
+  );
   pushRow("Processor", product.processor || "");
   pushRow(
     "Battery",
@@ -433,6 +466,9 @@ const getDetailRows = (
     "image",
     "images",
     "badge",
+    "offerTag",
+    "offerNote",
+    "coupons",
     "rating",
     "reviews",
     "reviewCount",
@@ -503,6 +539,7 @@ const ProductDetail = ({ onAddToCart }) => {
   const [product, setProduct] = useState(() => location.state?.product || null);
   const [loadingProduct, setLoadingProduct] = useState(!location.state?.product);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [copiedCode, setCopiedCode] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -598,6 +635,7 @@ const ProductDetail = ({ onAddToCart }) => {
     setIsZooming(false);
     setZoomOrigin({ x: 50, y: 50 });
     setLightboxOpen(false);
+    setCopiedCode("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [id]);
 
@@ -736,6 +774,10 @@ const ProductDetail = ({ onAddToCart }) => {
       ? Math.round(((mrpPrice - effectivePrice) / mrpPrice) * 100)
       : parseStrictNumber(product?.discount, 0);
 
+  const activeCoupons = useMemo(() => getActiveCoupons(product), [product]);
+  const offerTag = String(product?.offerTag || "").trim();
+  const offerNote = String(product?.offerNote || "").trim();
+
   const descriptionPoints = useMemo(
     () => getProductDescriptionPoints(product),
     [product]
@@ -754,7 +796,8 @@ const ProductDetail = ({ onAddToCart }) => {
         mrpPrice,
         selectedColor,
         activeVariant?.label,
-        availableStockForSelection
+        availableStockForSelection,
+        activeCoupons
       ),
     [
       product,
@@ -763,6 +806,7 @@ const ProductDetail = ({ onAddToCart }) => {
       selectedColor,
       activeVariant,
       availableStockForSelection,
+      activeCoupons,
     ]
   );
 
@@ -777,6 +821,19 @@ const ProductDetail = ({ onAddToCart }) => {
       )
       .slice(0, 4);
   }, [catalog, product]);
+
+  const handleCopyCoupon = async (code) => {
+    if (!code) return;
+    try {
+      await navigator.clipboard?.writeText(code);
+    } catch {
+      // ignore clipboard errors
+    }
+    setCopiedCode(code);
+    setTimeout(() => {
+      setCopiedCode((prev) => (prev === code ? "" : prev));
+    }, 2000);
+  };
 
   const handleSelectColor = (colorName) => {
     setSelectedColor(colorName);
@@ -1173,6 +1230,80 @@ const ProductDetail = ({ onAddToCart }) => {
                   Inclusive of all taxes • GST Invoice Available
                 </p>
               </div>
+
+              {(offerTag || offerNote || activeCoupons.length > 0) && (
+                <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3 space-y-2.5">
+                  {(offerTag || offerNote) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {offerTag && (
+                        <span className="inline-flex items-center gap-1 bg-orange-500 text-white text-[11px] font-extrabold px-2.5 py-0.5 rounded-full">
+                          <Tag className="w-3 h-3" />
+                          {offerTag}
+                        </span>
+                      )}
+                      {offerNote && (
+                        <span className="text-xs font-semibold text-gray-700">
+                          {offerNote}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {activeCoupons.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-gray-700">
+                        Available Coupons
+                      </p>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {activeCoupons.map((coupon) => {
+                          const isCopied = copiedCode === coupon.code;
+                          return (
+                            <div
+                              key={coupon.code}
+                              className="flex items-center justify-between gap-2 bg-white border border-dashed border-orange-300 rounded-lg px-2.5 py-1.5"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-black text-gray-900">
+                                  {coupon.code}
+                                </p>
+                                <p className="text-[11px] font-semibold text-emerald-700 truncate">
+                                  {coupon.discountType === "percent"
+                                    ? `${coupon.discountValue}% off`
+                                    : `₹${coupon.discountValue} off`}
+                                  {coupon.maxDiscount > 0 &&
+                                  coupon.discountType === "percent"
+                                    ? ` (up to ₹${coupon.maxDiscount})`
+                                    : ""}
+                                  {coupon.minOrderValue > 0
+                                    ? ` • Min ₹${coupon.minOrderValue}`
+                                    : ""}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyCoupon(coupon.code)}
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 hover:text-orange-700 bg-orange-50 px-2 py-1 rounded shrink-0 cursor-pointer"
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check className="w-3 h-3" />
+                                    Copied
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3" />
+                                    Copy
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {colorItems.length > 0 && (
                 <div className="space-y-2 pt-1">
