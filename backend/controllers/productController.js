@@ -2,6 +2,8 @@ import mongoose from "mongoose";
 import Product from "../models/Product.js";
 import { resolveMediaUrl } from "../config/cloudinary.js";
 
+const MAX_PRODUCT_COUPONS = 3;
+
 const toNonNegInt = (val, fallback = 0) => {
   if (val === undefined || val === null || String(val).trim() === "") {
     return fallback;
@@ -40,6 +42,40 @@ const isSafeMediaUrl = (rawUrl = "") => {
     /^data:image\/(png|jpe?g|webp|gif|avif|heic|heif);base64,/i.test(clean) ||
     clean.startsWith("/")
   );
+};
+
+const normalizeCoupons = (rawCoupons = []) => {
+  if (!Array.isArray(rawCoupons)) return [];
+  const seen = new Set();
+  const result = [];
+
+  for (const c of rawCoupons) {
+    if (!c || typeof c !== "object") continue;
+    const code = String(c.code || "")
+      .trim()
+      .toUpperCase()
+      .slice(0, 30);
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+
+    const discountType = c.discountType === "percent" ? "percent" : "flat";
+    const rawValue = toNonNegNumber(c.discountValue, 0);
+    const discountValue =
+      discountType === "percent" ? Math.min(100, rawValue) : rawValue;
+
+    result.push({
+      code,
+      discountType,
+      discountValue,
+      minOrderValue: toNonNegNumber(c.minOrderValue, 0),
+      maxDiscount: toNonNegNumber(c.maxDiscount, 0),
+      isActive: c.isActive !== false,
+    });
+
+    if (result.length >= MAX_PRODUCT_COUPONS) break;
+  }
+
+  return result;
 };
 
 const normalizeColorImagesObject = (rawMap) => {
@@ -377,6 +413,9 @@ const buildProductPayload = (body = {}) => {
     image: primaryImage || gallery[0] || "",
     images: gallery,
     badge: String(body.badge ?? "").trim() || "HOT DEAL",
+    offerTag: String(body.offerTag ?? "").trim(),
+    offerNote: String(body.offerNote ?? "").trim(),
+    coupons: normalizeCoupons(body.coupons),
     color: primaryColor,
     colors: colorsList,
     colorImages: colorImagesMap,

@@ -1,5 +1,7 @@
 import mongoose from "mongoose";
 
+const MAX_PRODUCT_COUPONS = 3;
+
 const isSafeMediaValue = (val = "") => {
   const clean = String(val || "").trim();
   if (!clean) return false;
@@ -68,6 +70,43 @@ const variantSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const couponSchema = new mongoose.Schema(
+  {
+    code: {
+      type: String,
+      required: true,
+      uppercase: true,
+      trim: true,
+      maxlength: 30,
+    },
+    discountType: {
+      type: String,
+      enum: ["flat", "percent"],
+      default: "flat",
+    },
+    discountValue: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+    minOrderValue: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    maxDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    isActive: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  { _id: false }
+);
+
 const productSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true, index: true },
@@ -96,6 +135,17 @@ const productSchema = new mongoose.Schema(
       },
     },
     badge: { type: String, default: "HOT DEAL", trim: true },
+    offerTag: { type: String, default: "", trim: true, index: true },
+    offerNote: { type: String, default: "", trim: true },
+    coupons: {
+      type: [couponSchema],
+      default: [],
+      validate: {
+        validator: (arr) =>
+          !Array.isArray(arr) || arr.length <= MAX_PRODUCT_COUPONS,
+        message: `A product can have at most ${MAX_PRODUCT_COUPONS} coupons`,
+      },
+    },
     color: { type: String, default: "Standard", trim: true },
     colors: { type: [String], default: [] },
     colorImages: {
@@ -136,8 +186,34 @@ const productSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+productSchema.pre("validate", function normalizeOffersAndCoupons(next) {
+  if (Array.isArray(this.coupons)) {
+    const seen = new Set();
+    const cleaned = [];
+    for (const c of this.coupons) {
+      const code = String(c?.code || "")
+        .trim()
+        .toUpperCase();
+      if (!code || seen.has(code)) continue;
+      seen.add(code);
+      cleaned.push({
+        code,
+        discountType: c?.discountType === "percent" ? "percent" : "flat",
+        discountValue: Math.max(0, Number(c?.discountValue) || 0),
+        minOrderValue: Math.max(0, Number(c?.minOrderValue) || 0),
+        maxDiscount: Math.max(0, Number(c?.maxDiscount) || 0),
+        isActive: c?.isActive !== false,
+      });
+      if (cleaned.length >= MAX_PRODUCT_COUPONS) break;
+    }
+    this.coupons = cleaned;
+  }
+  next();
+});
+
 productSchema.index({ createdAt: -1 });
 productSchema.index({ category: 1, createdAt: -1 });
 productSchema.index({ brand: 1, createdAt: -1 });
+productSchema.index({ offerTag: 1, createdAt: -1 });
 
 export default mongoose.model("Product", productSchema);

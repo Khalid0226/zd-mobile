@@ -13,7 +13,17 @@ import {
 import api from "../../../api/axios";
 
 const ADMIN_PRODUCTS_CACHE_KEY = "zd_admin_products_cache_v1";
+const MAX_PRODUCT_COUPONS = 3;
 const emptyImages = ["", "", "", "", "", ""];
+
+const createEmptyCoupon = () => ({
+  code: "",
+  discountType: "flat",
+  discountValue: "",
+  minOrderValue: "0",
+  maxDiscount: "0",
+  isActive: true,
+});
 
 const createEmptyVariant = (defaultStock = "10") => ({
   label: "",
@@ -112,6 +122,9 @@ const initialFormState = {
   mrp: "",
   stock: "10",
   badge: "HOT DEAL",
+  offerTag: "",
+  offerNote: "",
+  coupons: [],
   color: "",
   colorsText: "",
   colorImages: {},
@@ -147,6 +160,18 @@ const extractInitialImages = (found) => {
   }
   const uniqueList = [...new Set(rawList)];
   return Array.from({ length: 6 }, (_, idx) => uniqueList[idx] || "");
+};
+
+const extractInitialCoupons = (found) => {
+  if (!Array.isArray(found?.coupons)) return [];
+  return found.coupons.slice(0, MAX_PRODUCT_COUPONS).map((c) => ({
+    code: String(c?.code || "").trim().toUpperCase(),
+    discountType: c?.discountType === "percent" ? "percent" : "flat",
+    discountValue: String(c?.discountValue ?? ""),
+    minOrderValue: String(c?.minOrderValue ?? 0),
+    maxDiscount: String(c?.maxDiscount ?? 0),
+    isActive: c?.isActive !== false,
+  }));
 };
 
 const extractInitialVariants = (found, basePriceNum = 0, baseStockNum = 10) => {
@@ -331,6 +356,9 @@ const mapProductToFormState = (found) => {
     mrp: existingMrp ? String(existingMrp) : "",
     stock: String(existingStock),
     badge: found.badge || "HOT DEAL",
+    offerTag: String(found.offerTag || "").trim(),
+    offerNote: String(found.offerNote || "").trim(),
+    coupons: extractInitialCoupons(found),
     color: found.color || colorsList[0] || "",
     colorsText: colorsList.join(", "),
     colorImages: colorImagesMap,
@@ -453,6 +481,7 @@ const AddProduct = () => {
       ? mapProductToFormState(initialEditProduct)
       : {
           ...initialFormState,
+          coupons: [],
           descriptionLines: [""],
           colorOptions: [],
           variants: [createEmptyVariant("10")],
@@ -469,6 +498,7 @@ const AddProduct = () => {
       setLoadingProduct(false);
       setFormData({
         ...initialFormState,
+        coupons: [],
         descriptionLines: [""],
         colorOptions: [],
         variants: [createEmptyVariant("10")],
@@ -625,6 +655,38 @@ const AddProduct = () => {
     }
 
     setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleAddCouponRow = () => {
+    if (errorMsg) setErrorMsg("");
+    setFormData((prev) => {
+      const current = Array.isArray(prev.coupons) ? prev.coupons : [];
+      if (current.length >= MAX_PRODUCT_COUPONS) return prev;
+      return { ...prev, coupons: [...current, createEmptyCoupon()] };
+    });
+  };
+
+  const handleCouponFieldChange = (idx, field, value) => {
+    if (errorMsg) setErrorMsg("");
+    setFormData((prev) => ({
+      ...prev,
+      coupons: (prev.coupons || []).map((c, i) =>
+        i === idx
+          ? {
+              ...c,
+              [field]: field === "code" ? String(value || "").toUpperCase() : value,
+            }
+          : c
+      ),
+    }));
+  };
+
+  const handleRemoveCouponRow = (idx) => {
+    if (errorMsg) setErrorMsg("");
+    setFormData((prev) => ({
+      ...prev,
+      coupons: (prev.coupons || []).filter((_, i) => i !== idx),
+    }));
   };
 
   const handleDescriptionLineChange = (idx, value) => {
@@ -909,6 +971,25 @@ const AddProduct = () => {
     const mrpNum = Math.max(priceNum, Number(formData.mrp) || priceNum);
     const stockNum = parseStrictInt(formData.stock, 0);
 
+    const seenCouponCodes = new Set();
+    const cleanCoupons = [];
+    for (const c of Array.isArray(formData.coupons) ? formData.coupons : []) {
+      const code = String(c?.code || "").trim().toUpperCase();
+      if (!code || seenCouponCodes.has(code)) continue;
+      seenCouponCodes.add(code);
+      const discountType = c?.discountType === "percent" ? "percent" : "flat";
+      const rawVal = Math.max(0, Number(c?.discountValue) || 0);
+      cleanCoupons.push({
+        code,
+        discountType,
+        discountValue: discountType === "percent" ? Math.min(100, rawVal) : rawVal,
+        minOrderValue: Math.max(0, Number(c?.minOrderValue) || 0),
+        maxDiscount: Math.max(0, Number(c?.maxDiscount) || 0),
+        isActive: c?.isActive !== false,
+      });
+      if (cleanCoupons.length >= MAX_PRODUCT_COUPONS) break;
+    }
+
     const parsedColors = buildUniqueColorList(
       formData.color,
       formData.colorsText,
@@ -1066,6 +1147,9 @@ const AddProduct = () => {
       image: activeGallery[0],
       images: activeGallery,
       badge: formData.badge.trim() || "HOT DEAL",
+      offerTag: formData.offerTag.trim(),
+      offerNote: formData.offerNote.trim(),
+      coupons: cleanCoupons,
       color: primaryColor,
       colors: parsedColors,
       colorImages: cleanColorImages,
@@ -1161,6 +1245,8 @@ const AddProduct = () => {
   const nonEmptyDescriptionLines = activeDescriptionLines
     .map((line) => String(line || "").trim())
     .filter(Boolean);
+
+  const couponRows = Array.isArray(formData.coupons) ? formData.coupons : [];
 
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
@@ -1274,7 +1360,6 @@ const AddProduct = () => {
                   <option value="Earbuds & Audio">Earbuds &amp; Audio</option>
                   <option value="Smartwatches">Smartwatches</option>
                   <option value="Accessories">Accessories</option>
-                  {/* <option value="Drones">Drones</option> */}
                 </select>
               </div>
 
@@ -1339,6 +1424,192 @@ const AddProduct = () => {
                   placeholder="10"
                   className="w-full h-10 border border-gray-300 rounded-xl px-3.5 text-sm font-semibold tabular-nums text-gray-900 placeholder:text-gray-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition"
                 />
+              </div>
+            </div>
+
+            {/* Custom Offer Tag, Offer Note & Max 3 Coupons */}
+            <div className="rounded-xl border border-orange-200/80 bg-orange-50/40 p-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1.5">
+                    Offer Label / Campaign Tag{" "}
+                    <span className="text-gray-400 font-medium">
+                      (Optional)
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    name="offerTag"
+                    value={formData.offerTag}
+                    onChange={handleChange}
+                    placeholder="e.g. New Year Offer, Festive Deal"
+                    className="w-full h-10 border border-gray-300 bg-white rounded-xl px-3.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 mb-1.5">
+                    Offer Note{" "}
+                    <span className="text-gray-400 font-medium">
+                      (Optional)
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    name="offerNote"
+                    value={formData.offerNote}
+                    onChange={handleChange}
+                    placeholder="e.g. Extra bank/coupon savings at checkout"
+                    className="w-full h-10 border border-gray-300 bg-white rounded-xl px-3.5 text-sm text-gray-900 placeholder:text-gray-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-black text-gray-800">
+                      Product Coupon Codes (Max {MAX_PRODUCT_COUPONS})
+                    </p>
+                    <p className="text-[11px] text-gray-500">
+                      Is product ke liye 1 se 3 custom coupon codes add karein (Flat ₹ ya % off)
+                    </p>
+                  </div>
+
+                  {couponRows.length < MAX_PRODUCT_COUPONS && (
+                    <button
+                      type="button"
+                      onClick={handleAddCouponRow}
+                      className="inline-flex items-center gap-1 text-xs font-bold text-orange-600 hover:text-orange-700 bg-white hover:bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-lg transition cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Coupon
+                    </button>
+                  )}
+                </div>
+
+                {couponRows.length === 0 ? (
+                  <p className="text-[11px] text-gray-500 bg-white/80 border border-dashed border-gray-200 rounded-lg px-3 py-2">
+                    Koi custom coupon add nahi hai. Zaroorat ho toh "Add Coupon" par click karein.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {couponRows.map((coupon, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border border-gray-200"
+                      >
+                        <div className="sm:col-span-3">
+                          <input
+                            type="text"
+                            value={coupon.code}
+                            onChange={(e) =>
+                              handleCouponFieldChange(idx, "code", e.target.value)
+                            }
+                            placeholder="CODE (e.g. NY100)"
+                            className="w-full h-9 border border-gray-300 rounded-lg px-2.5 text-xs font-extrabold uppercase text-gray-900 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <select
+                            value={coupon.discountType}
+                            onChange={(e) =>
+                              handleCouponFieldChange(
+                                idx,
+                                "discountType",
+                                e.target.value
+                              )
+                            }
+                            className="w-full h-9 border border-gray-300 rounded-lg px-2 text-xs font-bold text-gray-900 bg-white outline-none focus:border-orange-500"
+                          >
+                            <option value="flat">Flat ₹</option>
+                            <option value="percent">Percent %</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <input
+                            type="number"
+                            min="0"
+                            value={coupon.discountValue}
+                            onChange={(e) =>
+                              handleCouponFieldChange(
+                                idx,
+                                "discountValue",
+                                e.target.value
+                              )
+                            }
+                            placeholder={
+                              coupon.discountType === "percent" ? "Off %" : "Off ₹"
+                            }
+                            className="w-full h-9 border border-gray-300 rounded-lg px-2.5 text-xs font-semibold tabular-nums text-gray-900 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <input
+                            type="number"
+                            min="0"
+                            value={coupon.minOrderValue}
+                            onChange={(e) =>
+                              handleCouponFieldChange(
+                                idx,
+                                "minOrderValue",
+                                e.target.value
+                              )
+                            }
+                            placeholder="Min ₹"
+                            className="w-full h-9 border border-gray-300 rounded-lg px-2.5 text-xs font-semibold tabular-nums text-gray-900 outline-none focus:border-orange-500"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 flex items-center gap-1.5">
+                          <input
+                            type="number"
+                            min="0"
+                            value={coupon.maxDiscount}
+                            onChange={(e) =>
+                              handleCouponFieldChange(
+                                idx,
+                                "maxDiscount",
+                                e.target.value
+                              )
+                            }
+                            placeholder="Cap ₹"
+                            title="Max discount cap (optional)"
+                            className="w-full h-9 border border-gray-300 rounded-lg px-2 text-xs font-semibold tabular-nums text-gray-900 outline-none focus:border-orange-500"
+                          />
+                          <label
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-700 cursor-pointer shrink-0"
+                            title="Active status"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={coupon.isActive !== false}
+                              onChange={(e) =>
+                                handleCouponFieldChange(
+                                  idx,
+                                  "isActive",
+                                  e.target.checked
+                                )
+                              }
+                              className="accent-orange-600 cursor-pointer"
+                            />
+                            On
+                          </label>
+                        </div>
+                        <div className="sm:col-span-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCouponRow(idx)}
+                            className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                            title="Remove coupon"
+                            aria-label={`Remove coupon ${idx + 1}`}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </section>
