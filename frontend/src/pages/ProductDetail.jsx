@@ -135,7 +135,8 @@ const getNormalizedSmellVariants = (product, basePrice = 0, baseMrp = 0) => {
           price,
           mrp,
           stock,
-          inStock: v.inStock !== undefined ? Boolean(v.inStock) && stock > 0 : stock > 0,
+          inStock:
+            v.inStock !== undefined ? Boolean(v.inStock) && stock > 0 : stock > 0,
         };
       })
       .filter(Boolean);
@@ -450,7 +451,8 @@ const getDetailRows = (
   selectedVariantLabel,
   selectedSmellObj,
   stockNum,
-  activeCoupons = []
+  activeCoupons = [],
+  isPerfumeProduct = false
 ) => {
   if (!product) return [];
 
@@ -511,10 +513,12 @@ const getDetailRows = (
   );
   pushRow("Camera", product.camera || "");
   pushRow("Display Resolution / Pixel", product.displayPixel || "");
-  pushRow(
-    "Color / Variant",
-    selectedColor || product.color || product.variant || "Standard"
-  );
+  if (!isPerfumeProduct) {
+    pushRow(
+      "Color / Variant",
+      selectedColor || product.color || product.variant || "Standard"
+    );
+  }
   pushRow(
     "RAM / Storage / Volume",
     selectedVariantLabel || product.storage || product.ram || "Standard"
@@ -704,6 +708,12 @@ const ProductDetail = ({ onAddToCart }) => {
     () => getNormalizedSmellVariants(product, basePrice, baseMrp),
     [product, basePrice, baseMrp]
   );
+
+  const isPerfumeProduct = useMemo(() => {
+    if (smellVariants.length > 0) return true;
+    const cat = String(product?.category || "").toLowerCase();
+    return /perfume|fragrance|attar|scent|cologne|oud/.test(cat);
+  }, [smellVariants.length, product?.category]);
 
   const colorItems = useMemo(
     () => getNormalizedColorItems(product),
@@ -930,8 +940,7 @@ const ProductDetail = ({ onAddToCart }) => {
 
   const activeCoupons = useMemo(() => getActiveCoupons(product), [product]);
   const appliedCoupon = useMemo(
-    () =>
-      activeCoupons.find((c) => c.code === appliedCouponCode) || null,
+    () => activeCoupons.find((c) => c.code === appliedCouponCode) || null,
     [activeCoupons, appliedCouponCode]
   );
 
@@ -970,7 +979,8 @@ const ProductDetail = ({ onAddToCart }) => {
         selectedVariantSummary,
         activeSmellObj,
         availableStockForSelection,
-        activeCoupons
+        activeCoupons,
+        isPerfumeProduct
       ),
     [
       product,
@@ -981,6 +991,7 @@ const ProductDetail = ({ onAddToCart }) => {
       activeSmellObj,
       availableStockForSelection,
       activeCoupons,
+      isPerfumeProduct,
     ]
   );
 
@@ -1114,7 +1125,9 @@ const ProductDetail = ({ onAddToCart }) => {
       activeSmellObj && activeVolumeObj
         ? `${activeSmellObj.name} (${activeVolumeObj.label})`
         : activeVariant?.label || product.storage || product.ram || "";
-    const chosenColor = activeSmellObj?.name || selectedColor || product.color || "";
+    const chosenColor = isPerfumeProduct
+      ? activeSmellObj?.name || ""
+      : activeSmellObj?.name || selectedColor || product.color || "";
     const chosenImg =
       activeSmellObj?.image ||
       activeColorObj?.image ||
@@ -1193,6 +1206,12 @@ const ProductDetail = ({ onAddToCart }) => {
   const reviewsCountVal = parseStrictNumber(
     product.reviews ?? product.reviewCount ?? product.reviewsCount,
     0
+  );
+
+  const hasSmellNotes = Boolean(
+    activeSmellObj?.topNotes?.length ||
+      activeSmellObj?.heartNotes?.length ||
+      activeSmellObj?.baseNotes?.length
   );
 
   return (
@@ -1638,9 +1657,7 @@ const ProductDetail = ({ onAddToCart }) => {
                     </div>
                   )}
 
-                  {(activeSmellObj?.topNotes?.length ||
-                    activeSmellObj?.heartNotes?.length ||
-                    activeSmellObj?.baseNotes?.length) && (
+                  {hasSmellNotes && (
                     <div className="rounded-lg bg-gray-50 border border-gray-200 p-2.5 text-[11px] text-gray-700 space-y-1">
                       {activeSmellObj.topNotes?.length > 0 && (
                         <p>
@@ -1665,7 +1682,7 @@ const ProductDetail = ({ onAddToCart }) => {
                 </div>
               )}
 
-              {colorItems.length > 0 && (
+              {!isPerfumeProduct && colorItems.length > 0 && (
                 <div className="space-y-2 pt-1">
                   <p className="text-sm font-medium text-gray-900">
                     Colour: <span className="font-bold">{selectedColor}</span>
