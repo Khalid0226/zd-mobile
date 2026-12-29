@@ -15,6 +15,7 @@ import {
   Tag,
   Copy,
   Check,
+  Sparkles,
 } from "lucide-react";
 import api from "../api/axios";
 import ProductCard from "../components/ProductCard";
@@ -103,6 +104,68 @@ const getColorImageLookup = (colorImages, colorName) => {
   }
 
   return "";
+};
+
+const getNormalizedSmellVariants = (product, basePrice = 0, baseMrp = 0) => {
+  if (!product || !Array.isArray(product.smellVariants)) return [];
+  const seen = new Set();
+  const list = [];
+
+  product.smellVariants.forEach((sv) => {
+    if (!sv || typeof sv !== "object") return;
+    const name = String(sv.name || "").trim();
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+
+    const rawVols = Array.isArray(sv.volumeOptions) ? sv.volumeOptions : [];
+    const volumeOptions = rawVols
+      .map((v) => {
+        if (!v || typeof v !== "object") return null;
+        const ml = Math.max(0, Math.floor(parseStrictNumber(v.volumeMl, 0)));
+        const label = String(v.label || (ml > 0 ? `${ml}ml` : "")).trim();
+        if (!label) return null;
+        const price = Math.max(0, parseStrictNumber(v.price, basePrice));
+        const mrp = Math.max(price, parseStrictNumber(v.mrp, baseMrp || price));
+        const stock = Math.max(0, Math.floor(parseStrictNumber(v.stock, 0)));
+        return {
+          volumeMl: ml,
+          label,
+          price,
+          mrp,
+          stock,
+          inStock: v.inStock !== undefined ? Boolean(v.inStock) && stock > 0 : stock > 0,
+        };
+      })
+      .filter(Boolean);
+
+    const totalVolStock = volumeOptions.reduce((sum, v) => sum + v.stock, 0);
+    const stock =
+      volumeOptions.length > 0
+        ? totalVolStock
+        : Math.max(0, Math.floor(parseStrictNumber(sv.stock, 0)));
+
+    const toNotes = (arr) =>
+      Array.isArray(arr)
+        ? arr.map((n) => String(n || "").trim()).filter(Boolean)
+        : [];
+
+    list.push({
+      name,
+      family: String(sv.family || "").trim(),
+      concentration: String(sv.concentration || "EDP").trim(),
+      hex: String(sv.hex || "").trim(),
+      image: String(sv.image || "").trim(),
+      topNotes: toNotes(sv.topNotes),
+      heartNotes: toNotes(sv.heartNotes),
+      baseNotes: toNotes(sv.baseNotes),
+      stock,
+      volumeOptions,
+    });
+  });
+
+  return list;
 };
 
 const getNormalizedColorItems = (product) => {
@@ -345,7 +408,9 @@ const getActiveCoupons = (product) => {
 
   for (const c of product.coupons) {
     if (!c || typeof c !== "object" || c.isActive === false) continue;
-    const code = String(c.code || "").trim().toUpperCase();
+    const code = String(c.code || "")
+      .trim()
+      .toUpperCase();
     if (!code || seen.has(code)) continue;
     seen.add(code);
     list.push({
@@ -360,12 +425,30 @@ const getActiveCoupons = (product) => {
   return list;
 };
 
+const computeCouponDiscount = (coupon, subtotal) => {
+  if (!coupon || subtotal <= 0) return { eligible: false, amount: 0 };
+  if (coupon.minOrderValue > 0 && subtotal < coupon.minOrderValue) {
+    return { eligible: false, amount: 0 };
+  }
+  let rawDiscount =
+    coupon.discountType === "percent"
+      ? (subtotal * coupon.discountValue) / 100
+      : coupon.discountValue;
+
+  if (coupon.maxDiscount > 0) {
+    rawDiscount = Math.min(rawDiscount, coupon.maxDiscount);
+  }
+  const amount = Math.max(0, Math.min(subtotal, Math.round(rawDiscount)));
+  return { eligible: amount > 0, amount };
+};
+
 const getDetailRows = (
   product,
   effectivePrice,
   mrpPrice,
   selectedColor,
   selectedVariantLabel,
+  selectedSmellObj,
   stockNum,
   activeCoupons = []
 ) => {
@@ -405,6 +488,20 @@ const getDetailRows = (
       ? activeCoupons.map((c) => c.code).join(", ")
       : ""
   );
+  if (selectedSmellObj) {
+    pushRow("Scent / Smell Variant", selectedSmellObj.name);
+    pushRow("Fragrance Family", selectedSmellObj.family || "");
+    pushRow("Concentration", selectedSmellObj.concentration || "");
+    if (selectedSmellObj.topNotes?.length) {
+      pushRow("Top Notes", selectedSmellObj.topNotes.join(", "));
+    }
+    if (selectedSmellObj.heartNotes?.length) {
+      pushRow("Heart Notes", selectedSmellObj.heartNotes.join(", "));
+    }
+    if (selectedSmellObj.baseNotes?.length) {
+      pushRow("Base Notes", selectedSmellObj.baseNotes.join(", "));
+    }
+  }
   pushRow("Processor", product.processor || "");
   pushRow(
     "Battery",
@@ -419,7 +516,7 @@ const getDetailRows = (
     selectedColor || product.color || product.variant || "Standard"
   );
   pushRow(
-    "RAM / Storage",
+    "RAM / Storage / Volume",
     selectedVariantLabel || product.storage || product.ram || "Standard"
   );
   pushRow(
@@ -469,6 +566,7 @@ const getDetailRows = (
     "offerTag",
     "offerNote",
     "coupons",
+    "smellVariants",
     "rating",
     "reviews",
     "reviewCount",
@@ -540,6 +638,7 @@ const ProductDetail = ({ onAddToCart }) => {
   const [loadingProduct, setLoadingProduct] = useState(!location.state?.product);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [copiedCode, setCopiedCode] = useState("");
+  const [appliedCouponCode, setAppliedCouponCode] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -585,15 +684,6 @@ const ProductDetail = ({ onAddToCart }) => {
     };
   }, [id]);
 
-  const colorItems = useMemo(
-    () => getNormalizedColorItems(product),
-    [product]
-  );
-  const productColors = useMemo(
-    () => colorItems.map((c) => c.name),
-    [colorItems]
-  );
-
   const basePrice = Math.max(
     0,
     parseStrictNumber(
@@ -610,6 +700,22 @@ const ProductDetail = ({ onAddToCart }) => {
     Math.floor(parseStrictNumber(product?.stock, 0))
   );
 
+  const smellVariants = useMemo(
+    () => getNormalizedSmellVariants(product, basePrice, baseMrp),
+    [product, basePrice, baseMrp]
+  );
+
+  const colorItems = useMemo(
+    () => getNormalizedColorItems(product),
+    [product]
+  );
+  const productColors = useMemo(
+    () => colorItems.map((c) => c.name),
+    [colorItems]
+  );
+
+  const [selectedSmellIdx, setSelectedSmellIdx] = useState(0);
+  const [selectedVolumeIdx, setSelectedVolumeIdx] = useState(0);
   const [selectedColor, setSelectedColor] = useState("");
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
   const [selectedImage, setSelectedImage] = useState(0);
@@ -630,14 +736,31 @@ const ProductDetail = ({ onAddToCart }) => {
   }, [id, productColors]);
 
   useEffect(() => {
+    setSelectedSmellIdx(0);
+    setSelectedVolumeIdx(0);
+    setSelectedVariantIdx(0);
     setSelectedImage(0);
     setQuantity(1);
     setIsZooming(false);
     setZoomOrigin({ x: 50, y: 50 });
     setLightboxOpen(false);
     setCopiedCode("");
+    setAppliedCouponCode("");
     window.scrollTo({ top: 0, behavior: "smooth" });
   }, [id]);
+
+  const activeSmellObj = useMemo(() => {
+    if (!smellVariants.length) return null;
+    return smellVariants[selectedSmellIdx] || smellVariants[0];
+  }, [smellVariants, selectedSmellIdx]);
+
+  const activeVolumeObj = useMemo(() => {
+    if (!activeSmellObj?.volumeOptions?.length) return null;
+    return (
+      activeSmellObj.volumeOptions[selectedVolumeIdx] ||
+      activeSmellObj.volumeOptions[0]
+    );
+  }, [activeSmellObj, selectedVolumeIdx]);
 
   const activeColorObj = useMemo(() => {
     if (!colorItems.length) return null;
@@ -675,6 +798,15 @@ const ProductDetail = ({ onAddToCart }) => {
   const activeVariant = productVariants[selectedVariantIdx] || null;
 
   const availableStockForSelection = useMemo(() => {
+    if (activeSmellObj) {
+      if (activeVolumeObj) {
+        return Math.max(
+          0,
+          Math.floor(parseStrictNumber(activeVolumeObj.stock, 0))
+        );
+      }
+      return Math.max(0, Math.floor(parseStrictNumber(activeSmellObj.stock, 0)));
+    }
     if (activeVariant) {
       return Math.max(0, Math.floor(parseStrictNumber(activeVariant.stock, 0)));
     }
@@ -686,11 +818,18 @@ const ProductDetail = ({ onAddToCart }) => {
       return Math.max(0, Math.floor(parseStrictNumber(activeColorObj.stock, 0)));
     }
     return overallStockNum;
-  }, [activeVariant, activeColorObj, overallStockNum]);
+  }, [
+    activeSmellObj,
+    activeVolumeObj,
+    activeVariant,
+    activeColorObj,
+    overallStockNum,
+  ]);
 
   const isOutOfStock =
     availableStockForSelection <= 0 ||
-    (activeVariant ? !activeVariant.inStock : false);
+    (activeSmellObj && activeVolumeObj ? !activeVolumeObj.inStock : false) ||
+    (!activeSmellObj && activeVariant ? !activeVariant.inStock : false);
 
   const maxAllowedQty = isOutOfStock
     ? 0
@@ -701,6 +840,13 @@ const ProductDetail = ({ onAddToCart }) => {
       setSelectedVariantIdx(0);
     }
   }, [productVariants.length, selectedVariantIdx]);
+
+  useEffect(() => {
+    const volLen = activeSmellObj?.volumeOptions?.length || 0;
+    if (volLen > 0 && selectedVolumeIdx >= volLen) {
+      setSelectedVolumeIdx(0);
+    }
+  }, [activeSmellObj, selectedVolumeIdx]);
 
   useEffect(() => {
     if (isOutOfStock) {
@@ -729,19 +875,20 @@ const ProductDetail = ({ onAddToCart }) => {
       .filter(Boolean);
 
     const uniqueBase = Array.from(new Set(baseImages));
-    const mappedColorImg =
+    const priorityImg =
+      activeSmellObj?.image ||
       activeColorObj?.image ||
       getColorImageLookup(product.colorImages, selectedColor);
 
-    if (mappedColorImg) {
+    if (priorityImg) {
       return [
-        mappedColorImg,
-        ...uniqueBase.filter((img) => img !== mappedColorImg),
+        priorityImg,
+        ...uniqueBase.filter((img) => img !== priorityImg),
       ];
     }
 
     return uniqueBase;
-  }, [product, activeColorObj, selectedColor]);
+  }, [product, activeSmellObj, activeColorObj, selectedColor]);
 
   useEffect(() => {
     if (selectedImage >= gallery.length && gallery.length > 0) {
@@ -750,6 +897,9 @@ const ProductDetail = ({ onAddToCart }) => {
   }, [gallery.length, selectedImage]);
 
   const effectivePrice = useMemo(() => {
+    if (activeSmellObj && activeVolumeObj) {
+      return Math.max(0, parseStrictNumber(activeVolumeObj.price, basePrice));
+    }
     if (
       activeVariant &&
       activeVariant.price !== undefined &&
@@ -761,13 +911,17 @@ const ProductDetail = ({ onAddToCart }) => {
       0,
       basePrice + parseStrictNumber(activeVariant?.priceDelta, 0)
     );
-  }, [activeVariant, basePrice]);
+  }, [activeSmellObj, activeVolumeObj, activeVariant, basePrice]);
 
   const mrpPrice = useMemo(() => {
+    if (activeSmellObj && activeVolumeObj) {
+      const vMrp = parseStrictNumber(activeVolumeObj.mrp, 0);
+      if (vMrp > effectivePrice) return vMrp;
+    }
     const vMrp = parseStrictNumber(activeVariant?.mrp, 0);
     if (vMrp > effectivePrice) return vMrp;
     return baseMrp;
-  }, [activeVariant, effectivePrice, baseMrp]);
+  }, [activeSmellObj, activeVolumeObj, activeVariant, effectivePrice, baseMrp]);
 
   const discountPercent =
     mrpPrice > effectivePrice && mrpPrice > 0
@@ -775,6 +929,19 @@ const ProductDetail = ({ onAddToCart }) => {
       : parseStrictNumber(product?.discount, 0);
 
   const activeCoupons = useMemo(() => getActiveCoupons(product), [product]);
+  const appliedCoupon = useMemo(
+    () =>
+      activeCoupons.find((c) => c.code === appliedCouponCode) || null,
+    [activeCoupons, appliedCouponCode]
+  );
+
+  const subtotalPrice = effectivePrice * (isOutOfStock ? 1 : quantity);
+  const couponEval = useMemo(
+    () => computeCouponDiscount(appliedCoupon, subtotalPrice),
+    [appliedCoupon, subtotalPrice]
+  );
+  const finalPayablePrice = Math.max(0, subtotalPrice - couponEval.amount);
+
   const offerTag = String(product?.offerTag || "").trim();
   const offerNote = String(product?.offerNote || "").trim();
 
@@ -788,6 +955,11 @@ const ProductDetail = ({ onAddToCart }) => {
     [product]
   );
 
+  const selectedVariantSummary =
+    activeSmellObj && activeVolumeObj
+      ? `${activeSmellObj.name} • ${activeVolumeObj.label}`
+      : activeVariant?.label || product?.storage || product?.ram || "";
+
   const detailRows = useMemo(
     () =>
       getDetailRows(
@@ -795,7 +967,8 @@ const ProductDetail = ({ onAddToCart }) => {
         effectivePrice,
         mrpPrice,
         selectedColor,
-        activeVariant?.label,
+        selectedVariantSummary,
+        activeSmellObj,
         availableStockForSelection,
         activeCoupons
       ),
@@ -804,7 +977,8 @@ const ProductDetail = ({ onAddToCart }) => {
       effectivePrice,
       mrpPrice,
       selectedColor,
-      activeVariant,
+      selectedVariantSummary,
+      activeSmellObj,
       availableStockForSelection,
       activeCoupons,
     ]
@@ -833,6 +1007,16 @@ const ProductDetail = ({ onAddToCart }) => {
     setTimeout(() => {
       setCopiedCode((prev) => (prev === code ? "" : prev));
     }, 2000);
+  };
+
+  const handleToggleApplyCoupon = (code) => {
+    setAppliedCouponCode((prev) => (prev === code ? "" : code));
+  };
+
+  const handleSelectSmell = (idx) => {
+    setSelectedSmellIdx(idx);
+    setSelectedVolumeIdx(0);
+    setSelectedImage(0);
   };
 
   const handleSelectColor = (colorName) => {
@@ -927,11 +1111,14 @@ const ProductDetail = ({ onAddToCart }) => {
 
   const buildCartItem = () => {
     const chosenVariant =
-      activeVariant?.label || product.storage || product.ram || "";
-    const chosenColor = selectedColor || product.color || "";
+      activeSmellObj && activeVolumeObj
+        ? `${activeSmellObj.name} (${activeVolumeObj.label})`
+        : activeVariant?.label || product.storage || product.ram || "";
+    const chosenColor = activeSmellObj?.name || selectedColor || product.color || "";
     const chosenImg =
+      activeSmellObj?.image ||
       activeColorObj?.image ||
-      getColorImageLookup(product.colorImages, chosenColor) ||
+      getColorImageLookup(product.colorImages, selectedColor) ||
       product.image ||
       gallery[0] ||
       "";
@@ -947,6 +1134,10 @@ const ProductDetail = ({ onAddToCart }) => {
       selectedVariant: chosenVariant,
       color: chosenColor,
       selectedColor: chosenColor,
+      smellVariant: activeSmellObj?.name || "",
+      volumeLabel: activeVolumeObj?.label || "",
+      appliedCoupon: couponEval.eligible ? appliedCoupon.code : "",
+      couponDiscount: couponEval.eligible ? couponEval.amount : 0,
     };
   };
 
@@ -1257,10 +1448,19 @@ const ProductDetail = ({ onAddToCart }) => {
                       <div className="grid grid-cols-1 gap-1.5">
                         {activeCoupons.map((coupon) => {
                           const isCopied = copiedCode === coupon.code;
+                          const isApplied = appliedCouponCode === coupon.code;
+                          const check = computeCouponDiscount(
+                            coupon,
+                            subtotalPrice
+                          );
                           return (
                             <div
                               key={coupon.code}
-                              className="flex items-center justify-between gap-2 bg-white border border-dashed border-orange-300 rounded-lg px-2.5 py-1.5"
+                              className={`flex items-center justify-between gap-2 bg-white border border-dashed rounded-lg px-2.5 py-1.5 ${
+                                isApplied
+                                  ? "border-emerald-500 ring-1 ring-emerald-200"
+                                  : "border-orange-300"
+                              }`}
                             >
                               <div className="min-w-0">
                                 <p className="text-xs font-black text-gray-900">
@@ -1279,27 +1479,187 @@ const ProductDetail = ({ onAddToCart }) => {
                                     : ""}
                                 </p>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => handleCopyCoupon(coupon.code)}
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 hover:text-orange-700 bg-orange-50 px-2 py-1 rounded shrink-0 cursor-pointer"
-                              >
-                                {isCopied ? (
-                                  <>
-                                    <Check className="w-3 h-3" />
-                                    Copied
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-3 h-3" />
-                                    Copy
-                                  </>
-                                )}
-                              </button>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleApplyCoupon(coupon.code)
+                                  }
+                                  className={`text-[11px] font-bold px-2 py-1 rounded cursor-pointer ${
+                                    isApplied
+                                      ? "bg-emerald-600 text-white"
+                                      : "bg-slate-900 text-white hover:bg-slate-800"
+                                  }`}
+                                >
+                                  {isApplied
+                                    ? check.eligible
+                                      ? `−₹${check.amount}`
+                                      : "Applied"
+                                    : "Apply"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyCoupon(coupon.code)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 hover:text-orange-700 bg-orange-50 px-2 py-1 rounded cursor-pointer"
+                                >
+                                  {isCopied ? (
+                                    <>
+                                      <Check className="w-3 h-3" />
+                                      Copied
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3 h-3" />
+                                      Copy
+                                    </>
+                                  )}
+                                </button>
+                              </div>
                             </div>
                           );
                         })}
                       </div>
+                      {appliedCoupon && !couponEval.eligible && (
+                        <p className="text-[11px] font-semibold text-amber-700">
+                          Add ₹
+                          {Math.max(
+                            0,
+                            appliedCoupon.minOrderValue - subtotalPrice
+                          ).toLocaleString("en-IN")}{" "}
+                          more to unlock {appliedCoupon.code}.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Smell / Scent Variants Selector */}
+              {smellVariants.length > 0 && (
+                <div className="space-y-2.5 pt-1">
+                  <p className="text-sm font-medium text-gray-900 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-orange-600" />
+                    Scent / Smell:{" "}
+                    <span className="font-bold">{activeSmellObj?.name}</span>
+                    {activeSmellObj?.concentration && (
+                      <span className="text-[11px] font-bold text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">
+                        {activeSmellObj.concentration}
+                      </span>
+                    )}
+                  </p>
+
+                  <div className="flex flex-nowrap items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {smellVariants.map((sv, idx) => {
+                      const isSelected = selectedSmellIdx === idx;
+                      return (
+                        <button
+                          key={`${sv.name}_${idx}`}
+                          type="button"
+                          onClick={() => handleSelectSmell(idx)}
+                          className={`snap-start shrink-0 w-[124px] min-h-[112px] p-2.5 rounded-xl border-2 text-left flex flex-col justify-between transition cursor-pointer ${
+                            isSelected
+                              ? "border-orange-500 bg-orange-50/50 text-gray-900"
+                              : "border-gray-300 bg-white text-gray-800 hover:border-gray-400"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            {sv.image ? (
+                              <img
+                                src={sv.image}
+                                alt={sv.name}
+                                className="w-8 h-8 rounded-full object-cover border border-black/10 shrink-0"
+                              />
+                            ) : (
+                              <span
+                                style={{
+                                  backgroundColor: getColorSwatch(
+                                    sv.name,
+                                    sv.hex
+                                  ),
+                                }}
+                                className="w-6 h-6 rounded-full border border-black/15 shrink-0"
+                              />
+                            )}
+                            <span className="text-[10px] font-bold uppercase text-gray-500 truncate">
+                              {sv.family || sv.concentration}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="block text-xs font-bold text-gray-900 line-clamp-2">
+                              {sv.name}
+                            </span>
+                            <span
+                              className={`block text-[10px] font-semibold mt-0.5 ${
+                                sv.stock > 0
+                                  ? "text-emerald-700"
+                                  : "text-red-600"
+                              }`}
+                            >
+                              {sv.stock > 0 ? "In stock" : "Out of stock"}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {activeSmellObj?.volumeOptions?.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-bold text-gray-700">
+                        Bottle Size:{" "}
+                        <span className="text-gray-900">
+                          {activeVolumeObj?.label}
+                        </span>
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {activeSmellObj.volumeOptions.map((vol, vIdx) => {
+                          const isVolActive = selectedVolumeIdx === vIdx;
+                          return (
+                            <button
+                              key={`${vol.label}_${vIdx}`}
+                              type="button"
+                              onClick={() => setSelectedVolumeIdx(vIdx)}
+                              className={`px-3 py-2 rounded-xl border-2 text-left transition cursor-pointer ${
+                                isVolActive
+                                  ? "border-sky-700 bg-sky-50/50 text-gray-900"
+                                  : "border-gray-300 bg-white text-gray-800 hover:border-gray-400"
+                              }`}
+                            >
+                              <p className="text-xs font-extrabold">
+                                {vol.label}
+                              </p>
+                              <p className="text-xs font-bold text-gray-900 tabular-nums">
+                                ₹{vol.price.toLocaleString("en-IN")}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {(activeSmellObj?.topNotes?.length ||
+                    activeSmellObj?.heartNotes?.length ||
+                    activeSmellObj?.baseNotes?.length) && (
+                    <div className="rounded-lg bg-gray-50 border border-gray-200 p-2.5 text-[11px] text-gray-700 space-y-1">
+                      {activeSmellObj.topNotes?.length > 0 && (
+                        <p>
+                          <strong className="text-gray-900">Top:</strong>{" "}
+                          {activeSmellObj.topNotes.join(", ")}
+                        </p>
+                      )}
+                      {activeSmellObj.heartNotes?.length > 0 && (
+                        <p>
+                          <strong className="text-gray-900">Heart:</strong>{" "}
+                          {activeSmellObj.heartNotes.join(", ")}
+                        </p>
+                      )}
+                      {activeSmellObj.baseNotes?.length > 0 && (
+                        <p>
+                          <strong className="text-gray-900">Base:</strong>{" "}
+                          {activeSmellObj.baseNotes.join(", ")}
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1360,7 +1720,7 @@ const ProductDetail = ({ onAddToCart }) => {
                 </div>
               )}
 
-              {productVariants.length > 0 && (
+              {!activeSmellObj && productVariants.length > 0 && (
                 <div className="space-y-2 pt-1">
                   <p className="text-sm font-medium text-gray-900">
                     Variant / Storage:{" "}
@@ -1450,8 +1810,16 @@ const ProductDetail = ({ onAddToCart }) => {
 
             <div className="lg:col-span-3">
               <div className="border border-gray-200 rounded-xl p-4 sm:p-5 bg-gray-50/60 space-y-4 sticky top-20">
-                <div className="text-lg font-black text-gray-900 tabular-nums">
-                  ₹{effectivePrice.toLocaleString("en-IN")}
+                <div className="space-y-0.5">
+                  <div className="text-lg font-black text-gray-900 tabular-nums">
+                    ₹{finalPayablePrice.toLocaleString("en-IN")}
+                  </div>
+                  {couponEval.eligible && (
+                    <p className="text-[11px] font-bold text-emerald-700 tabular-nums">
+                      Coupon {appliedCoupon.code}: −₹
+                      {couponEval.amount.toLocaleString("en-IN")} off
+                    </p>
+                  )}
                 </div>
 
                 <div
