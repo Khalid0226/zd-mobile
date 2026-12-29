@@ -17,9 +17,9 @@ const isSafeMediaValue = (val = "") => {
 
 const ramRomVariantSchema = new mongoose.Schema(
   {
-    ram: { type: String, default: "", trim: true }, // e.g. "8GB"
-    rom: { type: String, default: "", trim: true }, // e.g. "128GB" / "256GB"
-    label: { type: String, required: true, trim: true }, // e.g. "8GB + 128GB"
+    ram: { type: String, default: "", trim: true },
+    rom: { type: String, default: "", trim: true },
+    label: { type: String, required: true, trim: true },
     price: { type: Number, default: 0, min: 0 },
     mrp: { type: Number, default: 0, min: 0 },
     priceDelta: { type: Number, default: 0 },
@@ -40,9 +40,9 @@ const ramRomVariantSchema = new mongoose.Schema(
 
 const colorOptionSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true, trim: true }, // e.g. "Titanium Black"
-    hex: { type: String, default: "", trim: true }, // e.g. "#1C1C1E"
-    stock: { type: Number, default: 0, min: 0 }, // Color ka total stock
+    name: { type: String, required: true, trim: true },
+    hex: { type: String, default: "", trim: true },
+    stock: { type: Number, default: 0, min: 0 },
     image: {
       type: String,
       default: "",
@@ -72,8 +72,8 @@ const variantSchema = new mongoose.Schema(
 
 const scentVolumeOptionSchema = new mongoose.Schema(
   {
-    volumeMl: { type: Number, required: true, min: 1 }, // e.g. 50, 100
-    label: { type: String, required: true, trim: true }, // e.g. "100ml"
+    volumeMl: { type: Number, required: true, min: 1 },
+    label: { type: String, required: true, trim: true },
     price: { type: Number, default: 0, min: 0 },
     mrp: { type: Number, default: 0, min: 0 },
     stock: { type: Number, default: 0, min: 0 },
@@ -84,13 +84,13 @@ const scentVolumeOptionSchema = new mongoose.Schema(
 
 const scentVariantSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true, trim: true }, // e.g. "Midnight Oud", "Aqua Citrus"
-    family: { type: String, default: "", trim: true }, // e.g. "Woody", "Fresh", "Floral", "Oriental"
-    concentration: { type: String, default: "EDP", trim: true }, // e.g. "EDP", "EDT", "Attar"
+    name: { type: String, required: true, trim: true },
+    family: { type: String, default: "", trim: true },
+    concentration: { type: String, default: "EDP", trim: true },
     topNotes: { type: [String], default: [] },
     heartNotes: { type: [String], default: [] },
     baseNotes: { type: [String], default: [] },
-    hex: { type: String, default: "", trim: true }, // Swatch color
+    hex: { type: String, default: "", trim: true },
     stock: { type: Number, default: 0, min: 0 },
     image: {
       type: String,
@@ -245,7 +245,7 @@ const cleanNoteList = (val) => {
   return out;
 };
 
-productSchema.pre("validate", function normalizeOffersAndCoupons(next) {
+productSchema.pre("validate", function normalizeOffersAndCoupons() {
   if (Array.isArray(this.coupons)) {
     const seen = new Set();
     const cleaned = [];
@@ -278,7 +278,8 @@ productSchema.pre("validate", function normalizeOffersAndCoupons(next) {
         const volumes = Array.isArray(sv?.volumeOptions)
           ? sv.volumeOptions
               .map((v) => {
-                const volumeMl = Math.max(1, Number(v?.volumeMl) || 0);
+                const volumeMl = Math.max(0, Number(v?.volumeMl) || 0);
+                if (volumeMl <= 0) return null;
                 const price = Math.max(0, Number(v?.price) || 0);
                 const mrp = Math.max(price, Number(v?.mrp) || price);
                 const stock = Math.max(0, Number(v?.stock) || 0);
@@ -291,7 +292,7 @@ productSchema.pre("validate", function normalizeOffersAndCoupons(next) {
                   inStock: v?.inStock !== false && stock > 0,
                 };
               })
-              .filter((v) => v.volumeMl > 0)
+              .filter(Boolean)
           : [];
 
         const computedStock =
@@ -314,8 +315,6 @@ productSchema.pre("validate", function normalizeOffersAndCoupons(next) {
       })
       .filter(Boolean);
   }
-
-  next();
 });
 
 productSchema.index({ createdAt: -1 });
