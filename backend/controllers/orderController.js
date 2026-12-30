@@ -86,11 +86,56 @@ const isCodPaymentMethod = (method = "") => {
   return m === "cod" || m.includes("cash on delivery") || /\bcod\b/.test(m);
 };
 
-const getCodEligibilityForItems = (items = []) => {
+const getCodEligibilityForItems = (
+  items = [],
+  couponDiscount = 0,
+  subtotal = 0
+) => {
   const list = Array.isArray(items) ? items : [];
-  const blockedItems = list.filter(
-    (it) => toNonNegNumber(it?.price ?? it?.sellingPrice, 0) > COD_MAX_ITEM_PRICE
+  const safeSub =
+    subtotal > 0
+      ? subtotal
+      : list.reduce(
+          (sum, it) =>
+            sum +
+            toNonNegNumber(
+              it?.lineTotal,
+              toNonNegNumber(it?.price ?? it?.sellingPrice, 0) *
+                Math.max(1, toNonNegInt(it?.qty, 1))
+            ),
+          0
+        );
+  const safeDisc = Math.max(
+    0,
+    Math.min(safeSub, toNonNegNumber(couponDiscount, 0))
   );
+
+  let remaining = safeDisc;
+  const blockedItems = [];
+
+  list.forEach((it, idx) => {
+    const qty = Math.max(1, toNonNegInt(it?.qty, 1));
+    const lineTotal = toNonNegNumber(
+      it?.lineTotal,
+      toNonNegNumber(it?.price ?? it?.sellingPrice, 0) * qty
+    );
+    const share =
+      safeSub <= 0 || safeDisc <= 0
+        ? 0
+        : idx === list.length - 1
+        ? remaining
+        : Math.min(lineTotal, Math.round((lineTotal / safeSub) * safeDisc));
+    remaining = Math.max(0, remaining - share);
+
+    const effectiveUnitPrice = Math.max(0, lineTotal - share) / qty;
+    if (effectiveUnitPrice > COD_MAX_ITEM_PRICE) {
+      blockedItems.push({
+        ...it,
+        effectiveUnitPrice: Math.ceil(effectiveUnitPrice),
+      });
+    }
+  });
+
   return {
     eligible: blockedItems.length === 0,
     blockedItems,
@@ -1214,15 +1259,19 @@ export const createOrder = async (req, res) => {
     }
 
     if (isCodPaymentMethod(paymentMethod)) {
-      const codCheck = getCodEligibilityForItems(pricing.orderItemsPayload);
+      const codCheck = getCodEligibilityForItems(
+        pricing.orderItemsPayload,
+        pricing.couponDiscount,
+        pricing.subtotal
+      );
       if (!codCheck.eligible) {
         const titles = codCheck.blockedItems
-          .map((it) => `${it.title} (₹${it.price})`)
+          .map((it) => `${it.title} (₹${it.effectiveUnitPrice})`)
           .join(", ");
         return res.status(400).json({
           ok: false,
           code: "COD_NOT_AVAILABLE_ABOVE_999",
-          message: `Cash on Delivery is only available for products priced up to ₹${COD_MAX_ITEM_PRICE}. Not eligible: ${titles}.`,
+          message: `Cash on Delivery is only available for products priced up to ₹${COD_MAX_ITEM_PRICE} after discount. Not eligible: ${titles}.`,
         });
       }
     }

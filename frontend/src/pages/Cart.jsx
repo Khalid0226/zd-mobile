@@ -678,11 +678,12 @@ const Cart = ({
       const matchedCatalog = catalogProducts.find(
         (p) => String(p?._id || p?.id || "") === line._itemId
       );
-      const rawCoupons = Array.isArray(line?.coupons) && line.coupons.length > 0
-        ? line.coupons
-        : Array.isArray(matchedCatalog?.coupons)
-        ? matchedCatalog.coupons
-        : [];
+      const rawCoupons =
+        Array.isArray(line?.coupons) && line.coupons.length > 0
+          ? line.coupons
+          : Array.isArray(matchedCatalog?.coupons)
+          ? matchedCatalog.coupons
+          : [];
 
       for (const c of rawCoupons) {
         if (!c || typeof c !== "object" || c.isActive === false) continue;
@@ -703,33 +704,6 @@ const Cart = ({
 
     return list;
   }, [cartLines, catalogProducts]);
-
-  const codIneligibleLines = useMemo(
-    () => cartLines.filter((line) => line._unitPrice > COD_MAX_ITEM_PRICE),
-    [cartLines]
-  );
-  const isCodEligible = codIneligibleLines.length === 0;
-
-  useEffect(() => {
-    const currentOpt = PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod);
-    if (currentOpt?.isCod && !isCodEligible) {
-      setPaymentMethod(PAYMENT_OPTIONS[0].id);
-    }
-  }, [isCodEligible, paymentMethod]);
-
-  const handleIncreaseQty = (line) => {
-    if (!onUpdateQty) return;
-    if (line._maxStock !== null && line._qty >= line._maxStock) {
-      setErrorMsg(
-        `Only ${line._maxStock} ${
-          line._maxStock === 1 ? "unit is" : "units are"
-        } available in stock for "${line.title}".`
-      );
-      return;
-    }
-    setErrorMsg("");
-    onUpdateQty(line._actionId, line._qty + 1);
-  };
 
   const totalItems = cartLines.reduce((sum, line) => sum + line._qty, 0);
   const subtotal = cartLines.reduce((sum, line) => sum + line._lineTotal, 0);
@@ -760,16 +734,81 @@ const Cart = ({
     }
   }, [appliedCouponCode, availableProductCoupons, subtotal]);
 
+  const safeCouponDiscount = Math.max(0, Math.min(subtotal, couponDiscount));
+
+  // Distribute coupon discount proportionally to compute effective per-unit COD eligibility
+  const codEvaluationLines = useMemo(() => {
+    if (subtotal <= 0 || safeCouponDiscount <= 0) {
+      return cartLines.map((line) => ({
+        ...line,
+        _effectiveLineTotal: line._lineTotal,
+        _effectiveUnitPrice: line._unitPrice,
+      }));
+    }
+
+    let remainingDiscount = safeCouponDiscount;
+    return cartLines.map((line, idx) => {
+      const isLast = idx === cartLines.length - 1;
+      const share = isLast
+        ? remainingDiscount
+        : Math.min(
+            line._lineTotal,
+            Math.round((line._lineTotal / subtotal) * safeCouponDiscount)
+          );
+      remainingDiscount = Math.max(0, remainingDiscount - share);
+
+      const effectiveLineTotal = Math.max(0, line._lineTotal - share);
+      const effectiveUnitPrice = effectiveLineTotal / Math.max(1, line._qty);
+
+      return {
+        ...line,
+        _effectiveLineTotal: effectiveLineTotal,
+        _effectiveUnitPrice: effectiveUnitPrice,
+      };
+    });
+  }, [cartLines, subtotal, safeCouponDiscount]);
+
+  const codIneligibleLines = useMemo(
+    () =>
+      codEvaluationLines.filter(
+        (line) => line._effectiveUnitPrice > COD_MAX_ITEM_PRICE
+      ),
+    [codEvaluationLines]
+  );
+  const isCodEligible = codIneligibleLines.length === 0;
+
+  useEffect(() => {
+    const currentOpt = PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod);
+    if (currentOpt?.isCod && !isCodEligible) {
+      setPaymentMethod(PAYMENT_OPTIONS[0].id);
+    }
+  }, [isCodEligible, paymentMethod]);
+
+  const handleIncreaseQty = (line) => {
+    if (!onUpdateQty) return;
+    if (line._maxStock !== null && line._qty >= line._maxStock) {
+      setErrorMsg(
+        `Only ${line._maxStock} ${
+          line._maxStock === 1 ? "unit is" : "units are"
+        } available in stock for "${line.title}".`
+      );
+      return;
+    }
+    setErrorMsg("");
+    onUpdateQty(line._actionId, line._qty + 1);
+  };
+
   const deliveryEstimate = getAllIndiaDeliveryEstimate(pincode, subtotal);
   const itemDiscount = Math.max(0, mrpTotal - subtotal);
-  const totalSavings = itemDiscount + couponDiscount;
+  const totalSavings = itemDiscount + safeCouponDiscount;
   const remainingFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD - subtotal);
   const deliveryProgress = Math.min(
     100,
     Math.round((subtotal / FREE_DELIVERY_THRESHOLD) * 100)
   );
   const deliveryFee = fulfillmentMode === "pickup" ? 0 : deliveryEstimate.fee;
-  const grandTotal = Math.max(0, subtotal - couponDiscount + deliveryFee);
+  const discountedSubtotal = Math.max(0, subtotal - safeCouponDiscount);
+  const grandTotal = Math.max(0, discountedSubtotal + deliveryFee);
 
   const selectedPaymentMeta =
     PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod) ||
@@ -998,10 +1037,12 @@ const Cart = ({
 
     let orderResponseData;
     try {
-      const { data } = await api.post(
-        "/orders/razorpay/create-order",
-        baseOrderPayload
-      );
+      const { data } = await api.post("/orders/razorpay/create-order", {
+        ...baseOrderPayload,
+        amount: baseOrderPayload.total,
+        payableAmount: baseOrderPayload.total,
+        discountedSubtotal: baseOrderPayload.discountedSubtotal,
+      });
       orderResponseData = data;
     } catch (err) {
       await handleCheckoutError(err);
@@ -1043,6 +1084,8 @@ const Cart = ({
       notes: {
         orderNumber: baseOrderPayload.id,
         fulfillmentMode,
+        couponCode: baseOrderPayload.couponCode || "",
+        couponDiscount: String(baseOrderPayload.couponDiscount || 0),
       },
       theme: {
         color: "#f97316",
@@ -1055,6 +1098,8 @@ const Cart = ({
             "/orders/razorpay/verify",
             {
               ...baseOrderPayload,
+              amount: baseOrderPayload.total,
+              payableAmount: baseOrderPayload.total,
               razorpay_order_id: paymentResponse.razorpay_order_id,
               razorpay_payment_id: paymentResponse.razorpay_payment_id,
               razorpay_signature: paymentResponse.razorpay_signature,
@@ -1139,12 +1184,12 @@ const Cart = ({
     if (selectedPaymentMeta.isCod && !isCodEligible) {
       setPaymentMethod(PAYMENT_OPTIONS[0].id);
       setErrorMsg(
-        `Cash on Delivery is only available for products priced up to ₹${COD_MAX_ITEM_PRICE}. Please choose an online payment method.`
+        `Cash on Delivery is only available for products priced up to ₹${COD_MAX_ITEM_PRICE} after discount. Please choose an online payment method.`
       );
       return;
     }
 
-    const activeCouponCode = couponDiscount > 0 ? appliedCouponCode : "";
+    const activeCouponCode = safeCouponDiscount > 0 ? appliedCouponCode : "";
 
     const baseOrderPayload = {
       id: "ZD-" + Math.floor(100000 + Math.random() * 900000),
@@ -1194,7 +1239,8 @@ const Cart = ({
       itemDiscount,
       subtotal,
       couponCode: activeCouponCode,
-      couponDiscount,
+      couponDiscount: safeCouponDiscount,
+      discountedSubtotal,
       totalSavings,
       deliveryFee,
       total: grandTotal,
@@ -1637,7 +1683,7 @@ const Cart = ({
                   <span className="inline-flex items-center gap-1 text-gray-700">
                     <Tag className="w-3.5 h-3.5 text-orange-600" /> Coupon Code
                   </span>
-                  {appliedCouponCode && couponDiscount > 0 && (
+                  {appliedCouponCode && safeCouponDiscount > 0 && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1739,11 +1785,11 @@ const Cart = ({
                   </span>
                 </div>
 
-                {couponDiscount > 0 && (
+                {safeCouponDiscount > 0 && (
                   <div className="flex justify-between text-emerald-700 font-semibold">
                     <span>Coupon Discount ({appliedCouponCode})</span>
                     <span className="tabular-nums">
-                      -₹{couponDiscount.toLocaleString("en-IN")}
+                      -₹{safeCouponDiscount.toLocaleString("en-IN")}
                     </span>
                   </div>
                 )}
@@ -2037,13 +2083,16 @@ const Cart = ({
             {!isCodEligible && (
               <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs space-y-1">
                 <p className="font-extrabold">
-                  COD unavailable for products priced above ₹{COD_MAX_ITEM_PRICE}
+                  COD unavailable for products priced above ₹{COD_MAX_ITEM_PRICE}{" "}
+                  after discount
                 </p>
                 <p className="text-[11px] text-amber-800">
                   {codIneligibleLines
                     .map(
                       (line) =>
-                        `${line.title} (₹${line._unitPrice.toLocaleString("en-IN")})`
+                        `${line.title} (₹${Math.ceil(
+                          line._effectiveUnitPrice
+                        ).toLocaleString("en-IN")})`
                     )
                     .join(", ")}
                 </p>
@@ -2102,7 +2151,7 @@ const Cart = ({
                       </div>
                       <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
                         {disabled
-                          ? `Not eligible — cart has item(s) above ₹${COD_MAX_ITEM_PRICE}`
+                          ? `Not eligible — item(s) still above ₹${COD_MAX_ITEM_PRICE} after discount`
                           : option.subtitle}
                       </p>
                     </div>
