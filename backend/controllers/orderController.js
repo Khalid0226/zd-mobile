@@ -266,13 +266,23 @@ const formatOrderResponse = (ord) => {
       })
     : [];
 
+  const subtotal = toNonNegNumber(obj.subtotal, 0);
+  const couponDiscount = toNonNegNumber(obj.couponDiscount, 0);
+  const prepaidDiscount = toNonNegNumber(obj.prepaidDiscount, 0);
+  const discountedSubtotal =
+    obj.discountedSubtotal !== undefined
+      ? toNonNegNumber(obj.discountedSubtotal, 0)
+      : Math.max(0, subtotal - couponDiscount - prepaidDiscount);
+
   return {
     ...obj,
+    landmark: String(obj.landmark || "").trim(),
     items: formattedItems,
     id: obj.orderNumber || String(obj._id),
     total: toNonNegNumber(obj.totalAmount, 0),
     isPrepaidPayment: Boolean(obj.isPrepaidPayment),
-    prepaidDiscount: toNonNegNumber(obj.prepaidDiscount, 0),
+    prepaidDiscount,
+    discountedSubtotal,
     trackingNumber,
     courierPartner,
     shippedAt: obj.shippedAt || null,
@@ -417,11 +427,7 @@ const findMatchingRamRomIndex = (ramRomList = [], rawVariantLabel = "") => {
 const findMatchingSmellIndex = (smellVariants = [], plain = {}) => {
   if (!Array.isArray(smellVariants) || smellVariants.length === 0) return -1;
 
-  const candidates = [
-    plain?.smellVariant,
-    plain?.color,
-    plain?.variant,
-  ]
+  const candidates = [plain?.smellVariant, plain?.color, plain?.variant]
     .map((s) => String(s || "").trim().toLowerCase())
     .filter(Boolean);
 
@@ -662,10 +668,7 @@ const computeServerCouponDiscount = async (
       ? (eligibleSubtotal * value) / 100
       : value;
 
-  const maxDiscount = Math.max(
-    0,
-    toNonNegNumber(matchedCoupon.maxDiscount, 0)
-  );
+  const maxDiscount = Math.max(0, toNonNegNumber(matchedCoupon.maxDiscount, 0));
   if (maxDiscount > 0) {
     discount = Math.min(discount, maxDiscount);
   }
@@ -1124,10 +1127,7 @@ const buildValidatedOrderPayload = async (
           String(matchedRam.price).trim() !== "";
         price = hasExplicitRPrice
           ? Math.max(0, toNonNegNumber(matchedRam.price, basePrice))
-          : Math.max(
-              0,
-              basePrice + toSignedNumber(matchedRam.priceDelta, 0)
-            );
+          : Math.max(0, basePrice + toSignedNumber(matchedRam.priceDelta, 0));
         mrp =
           toNonNegNumber(matchedRam.mrp, 0) > price
             ? toNonNegNumber(matchedRam.mrp, price)
@@ -1193,10 +1193,7 @@ const buildValidatedOrderPayload = async (
     (sum, it) => sum + it.qty,
     0
   );
-  const subtotal = orderItemsPayload.reduce(
-    (sum, it) => sum + it.lineTotal,
-    0
-  );
+  const subtotal = orderItemsPayload.reduce((sum, it) => sum + it.lineTotal, 0);
   const mrpTotal = orderItemsPayload.reduce(
     (sum, it) => sum + it.mrp * it.qty,
     0
@@ -1204,6 +1201,10 @@ const buildValidatedOrderPayload = async (
 
   const fulfillmentMode =
     body.fulfillmentMode === "delivery" ? "delivery" : "pickup";
+  const cleanLandmark =
+    fulfillmentMode === "delivery"
+      ? String(body.landmark ?? user?.landmark ?? "").trim()
+      : "";
   const cleanPincode =
     String(body.pincode ?? user?.pincode ?? "380021")
       .replace(/\D/g, "")
@@ -1221,7 +1222,10 @@ const buildValidatedOrderPayload = async (
     0
   );
   const prepaidDiscount = isPrepaidPayment
-    ? Math.max(0, Math.min(Math.max(0, subtotal - couponDiscount), rawPrepaidSum))
+    ? Math.max(
+        0,
+        Math.min(Math.max(0, subtotal - couponDiscount), rawPrepaidSum)
+      )
     : 0;
 
   const deliveryFee = computeServerDeliveryFee(
@@ -1229,10 +1233,11 @@ const buildValidatedOrderPayload = async (
     cleanPincode,
     subtotal
   );
-  const totalAmount = Math.max(
+  const discountedSubtotal = Math.max(
     0,
-    subtotal - couponDiscount - prepaidDiscount + deliveryFee
+    subtotal - couponDiscount - prepaidDiscount
   );
+  const totalAmount = Math.max(0, discountedSubtotal + deliveryFee);
   const totalSavings = itemDiscount + couponDiscount + prepaidDiscount;
 
   return {
@@ -1241,6 +1246,7 @@ const buildValidatedOrderPayload = async (
     cleanPhone,
     cleanEmail,
     cleanAddress,
+    cleanLandmark,
     paymentMethod,
     isPrepaidPayment,
     normalizedItems,
@@ -1252,6 +1258,7 @@ const buildValidatedOrderPayload = async (
     couponCode,
     couponDiscount,
     prepaidDiscount,
+    discountedSubtotal,
     totalSavings,
     deliveryFee,
     totalAmount,
@@ -1302,6 +1309,7 @@ const persistOrderWithStockAndEmail = async ({
     pickupBranchLabel: String(body.pickupBranchLabel || "").trim(),
     pickupSlot: String(body.pickupSlot || "").trim(),
     pincode: pricing.cleanPincode,
+    landmark: pricing.cleanLandmark,
     deliveryPlace: String(body.deliveryPlace || "").trim(),
     deliveryZone: String(body.deliveryZone || "").trim(),
     estimatedDelivery: String(body.estimatedDelivery || "").trim(),
@@ -1323,6 +1331,7 @@ const persistOrderWithStockAndEmail = async ({
     couponCode: pricing.couponCode,
     couponDiscount: pricing.couponDiscount,
     prepaidDiscount: pricing.prepaidDiscount,
+    discountedSubtotal: pricing.discountedSubtotal,
     totalSavings: pricing.totalSavings,
     deliveryFee: pricing.deliveryFee,
     totalAmount: pricing.totalAmount,
@@ -1558,14 +1567,21 @@ export const createOrder = async (req, res) => {
         pricing.couponDiscount,
         pricing.subtotal
       );
-      if (!codCheck.eligible) {
+      const codEligibleTotal =
+        Math.max(0, pricing.subtotal - pricing.couponDiscount) +
+        pricing.deliveryFee;
+
+      if (!codCheck.eligible || codEligibleTotal > COD_MAX_ITEM_PRICE) {
         const titles = codCheck.blockedItems
           .map((it) => `${it.title} (₹${it.effectiveUnitPrice})`)
           .join(", ");
         return res.status(400).json({
           ok: false,
           code: "COD_NOT_AVAILABLE_ABOVE_999",
-          message: `Cash on Delivery is only available for products priced up to ₹${COD_MAX_ITEM_PRICE} after discount. Not eligible: ${titles}.`,
+          message:
+            codEligibleTotal > COD_MAX_ITEM_PRICE
+              ? `Cash on Delivery is only available for orders up to ₹${COD_MAX_ITEM_PRICE} including delivery charges.`
+              : `Cash on Delivery is only available for products priced up to ₹${COD_MAX_ITEM_PRICE} after discount. Not eligible: ${titles}.`,
         });
       }
     }

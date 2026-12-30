@@ -175,6 +175,11 @@ const orderSchema = new mongoose.Schema(
       default: "380021",
       trim: true,
     },
+    landmark: {
+      type: String,
+      default: "",
+      trim: true,
+    },
     deliveryPlace: {
       type: String,
       default: "",
@@ -278,6 +283,11 @@ const orderSchema = new mongoose.Schema(
       min: 0,
     },
     prepaidDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    discountedSubtotal: {
       type: Number,
       default: 0,
       min: 0,
