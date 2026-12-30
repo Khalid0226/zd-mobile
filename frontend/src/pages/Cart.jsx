@@ -61,7 +61,7 @@ const PAYMENT_OPTIONS = [
   {
     id: "Cash on Delivery / Pickup",
     title: "Pay on Delivery / Store Pickup",
-    subtitle: "Available only for products priced up to ₹999 • No Prepaid Discount",
+    subtitle: "Available only for orders up to ₹999 (incl. delivery) • No Prepaid Discount",
     icon: Banknote,
     isOnlineRazorpay: false,
     isCod: true,
@@ -789,7 +789,22 @@ const Cart = ({
       ),
     [codEvaluationLines]
   );
-  const isCodEligible = codIneligibleLines.length === 0;
+
+  const deliveryEstimate = getAllIndiaDeliveryEstimate(pincode);
+  const itemDiscount = Math.max(0, mrpTotal - subtotal);
+  const totalSavings = itemDiscount + safeCouponDiscount + activePrepaidDiscount;
+  // Always add pincode-based delivery charge in delivery mode
+  const deliveryFee =
+    fulfillmentMode === "pickup" ? 0 : deliveryEstimate.baseFee;
+  const discountedSubtotal = Math.max(
+    0,
+    subtotal - safeCouponDiscount - activePrepaidDiscount
+  );
+  const grandTotal = Math.max(0, discountedSubtotal + deliveryFee);
+
+  // COD must be disabled if any item OR the final grandTotal (incl. delivery) exceeds ₹999
+  const isCodTotalEligible = grandTotal <= COD_MAX_ITEM_PRICE;
+  const isCodEligible = codIneligibleLines.length === 0 && isCodTotalEligible;
 
   useEffect(() => {
     const currentOpt = PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod);
@@ -811,18 +826,6 @@ const Cart = ({
     setErrorMsg("");
     onUpdateQty(line._actionId, line._qty + 1);
   };
-
-  const deliveryEstimate = getAllIndiaDeliveryEstimate(pincode);
-  const itemDiscount = Math.max(0, mrpTotal - subtotal);
-  const totalSavings = itemDiscount + safeCouponDiscount + activePrepaidDiscount;
-  // Always add pincode-based delivery charge in delivery mode
-  const deliveryFee =
-    fulfillmentMode === "pickup" ? 0 : deliveryEstimate.baseFee;
-  const discountedSubtotal = Math.max(
-    0,
-    subtotal - safeCouponDiscount - activePrepaidDiscount
-  );
-  const grandTotal = Math.max(0, discountedSubtotal + deliveryFee);
 
   const quickAddons = useMemo(
     () =>
@@ -1301,7 +1304,9 @@ const Cart = ({
     if (selectedPaymentMeta.isCod && !isCodEligible) {
       setPaymentMethod(PAYMENT_OPTIONS[0].id);
       setErrorMsg(
-        `Cash on Delivery is only available for products priced up to ₹${COD_MAX_ITEM_PRICE} after discount. Please choose an online payment method.`
+        !isCodTotalEligible
+          ? `Cash on Delivery is only available for orders up to ₹${COD_MAX_ITEM_PRICE} including delivery charges.`
+          : `Cash on Delivery is only available for products priced up to ₹${COD_MAX_ITEM_PRICE} after discount. Please choose an online payment method.`
       );
       return;
     }
@@ -2205,19 +2210,22 @@ const Cart = ({
             {!isCodEligible && (
               <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs space-y-1">
                 <p className="font-extrabold">
-                  COD unavailable for products priced above ₹{COD_MAX_ITEM_PRICE}{" "}
-                  after discount
+                  {!isCodTotalEligible
+                    ? `COD unavailable for orders above ₹${COD_MAX_ITEM_PRICE} (including delivery charges)`
+                    : `COD unavailable for products priced above ₹${COD_MAX_ITEM_PRICE} after discount`}
                 </p>
-                <p className="text-[11px] text-amber-800">
-                  {codIneligibleLines
-                    .map(
-                      (line) =>
-                        `${line.title} (₹${Math.ceil(
-                          line._effectiveUnitPrice
-                        ).toLocaleString("en-IN")})`
-                    )
-                    .join(", ")}
-                </p>
+                {codIneligibleLines.length > 0 && (
+                  <p className="text-[11px] text-amber-800">
+                    {codIneligibleLines
+                      .map(
+                        (line) =>
+                          `${line.title} (₹${Math.ceil(
+                            line._effectiveUnitPrice
+                          ).toLocaleString("en-IN")})`
+                      )
+                      .join(", ")}
+                  </p>
+                )}
               </div>
             )}
 
@@ -2273,7 +2281,9 @@ const Cart = ({
                       </div>
                       <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
                         {disabled
-                          ? `Not eligible — item(s) still above ₹${COD_MAX_ITEM_PRICE} after discount`
+                          ? !isCodTotalEligible
+                            ? `Not eligible — order total is above ₹${COD_MAX_ITEM_PRICE} incl. delivery`
+                            : `Not eligible — item(s) still above ₹${COD_MAX_ITEM_PRICE} after discount`
                           : option.subtitle}
                       </p>
                     </div>
