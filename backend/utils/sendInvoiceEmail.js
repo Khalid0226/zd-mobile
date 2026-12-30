@@ -96,6 +96,33 @@ const formatPaymentMode = (order = {}) => {
   return label;
 };
 
+const formatOrderAddressLines = (order = {}) => {
+  const lines = [];
+  if (order.address) lines.push(String(order.address).trim());
+
+  if (order.fulfillmentMode === "delivery") {
+    const landmark = String(order.landmark || "").trim();
+    const pincode = String(order.pincode || "").trim();
+    const locParts = [
+      landmark ? `Landmark: ${landmark}` : "",
+      pincode ? `PIN: ${pincode}` : "",
+    ].filter(Boolean);
+    if (locParts.length) lines.push(locParts.join(" | "));
+  } else {
+    const branch = String(
+      order.pickupBranchLabel || order.pickupBranch || ""
+    ).trim();
+    const slot = String(order.pickupSlot || "").trim();
+    const pickupParts = [
+      branch ? `Store: ${branch}` : "",
+      slot ? `Slot: ${slot}` : "",
+    ].filter(Boolean);
+    if (pickupParts.length) lines.push(pickupParts.join(" | "));
+  }
+
+  return lines;
+};
+
 const isOnlineRefundEligible = (order = {}) => {
   const method = String(order.paymentMethod || "").trim().toLowerCase();
   const status = String(order.paymentStatus || "").trim().toLowerCase();
@@ -139,7 +166,7 @@ const formatInvoiceDate = (d) => {
       year: "2-digit",
       timeZone: "Asia/Kolkata",
     })
-    .replace(/ /g, "-"); // 15-Dec-26
+    .replace(/ /g, "-");
 };
 
 // Indian number system -> words
@@ -212,7 +239,6 @@ const amountInWords = (amount = 0) => {
   return `${out} Only`;
 };
 
-// Build normalized rows (used by both PDF and HTML)
 const buildItemRows = (items = []) =>
   items.map((item) => {
     const qty = Math.max(1, Number(item.qty || 1));
@@ -331,8 +357,8 @@ const parseJpegDimensions = (buf) => {
 
 const getLogoJpegBuffer = () => {
   const rawB64 =
-    typeof ZD_LOGO_JPEG_BASE64 === "string"
-      ? ZD_LOGO_JPEG_BASE64
+    typeof process.env.ZD_LOGO_JPEG_BASE64 === "string"
+      ? process.env.ZD_LOGO_JPEG_BASE64
       : typeof globalThis.ZD_LOGO_JPEG_BASE64 === "string"
       ? globalThis.ZD_LOGO_JPEG_BASE64
       : "";
@@ -419,6 +445,8 @@ const buildInvoicePdfBase64 = (order, meta) => {
     size: 8,
   });
 
+  const addrLines = formatOrderAddressLines(order);
+
   const partyBlock = (yTop, label) => {
     T(X0 + 4, yTop + 11, label, { size: 7.5 });
     T(X0 + 4, yTop + 22, String(order.customerName || "-").toUpperCase(), {
@@ -427,8 +455,8 @@ const buildInvoicePdfBase64 = (order, meta) => {
     });
     T(X0 + 4, yTop + 32, String(order.customerPhone || ""), { size: 8 });
     let ay = yTop + 42;
-    if (order.address) {
-      wrapByWidth(order.address, MID - X0 - 12, 7.5)
+    if (addrLines.length) {
+      wrapByWidth(addrLines.join(" - "), MID - X0 - 12, 7.5)
         .slice(0, 2)
         .forEach((ln) => {
           T(X0 + 4, ay, ln, { size: 7.5 });
@@ -593,6 +621,16 @@ const buildInvoicePdfBase64 = (order, meta) => {
       "",
       "",
       `-${fmtAmount(meta.couponDiscount)}`,
+      ""
+    );
+  }
+  if (meta.prepaidDiscount > 0) {
+    drawRow(
+      "",
+      [{ text: "Less: Prepaid Discount", bold: true }],
+      "",
+      "",
+      `-${fmtAmount(meta.prepaidDiscount)}`,
       ""
     );
   }
@@ -800,15 +838,19 @@ const buildInvoiceHtml = (order, meta) => {
           `Less: Coupon (${escapeHtml(order.couponCode || "Coupon")})`,
           `-${fmtAmount(meta.couponDiscount)}`
         )
+      : "") +
+    (meta.prepaidDiscount > 0
+      ? extraRow("Less: Prepaid Discount", `-${fmtAmount(meta.prepaidDiscount)}`)
       : "");
 
   const totalQty = rows.reduce((s, r) => s + r.qty, 0);
+  const addrLines = formatOrderAddressLines(order);
 
   const party = (label) => `
     <div style="font-size:11px;">${label}</div>
     <div style="font-weight:700;">${escapeHtml(String(order.customerName || "-").toUpperCase())}</div>
     <div>${escapeHtml(order.customerPhone || "")}</div>
-    ${order.address ? `<div style="font-size:11px;">${escapeHtml(order.address)}</div>` : ""}
+    ${addrLines.map((l) => `<div style="font-size:11px;">${escapeHtml(l)}</div>`).join("")}
     <div>State Name : ${SELLER.state}, Code : ${SELLER.stateCode}</div>`;
 
   const metaCell = (label, val) => `
@@ -960,6 +1002,7 @@ export const sendInvoiceEmail = async (orderDoc) => {
   const invoiceDate = formatInvoiceDate(order.deliveredAt);
 
   const couponDiscount = Number(order.couponDiscount || 0);
+  const prepaidDiscount = Number(order.prepaidDiscount || 0);
   const deliveryFee = Number(order.deliveryFee || 0);
   const grandTotal = Number(order.totalAmount || 0);
 
@@ -969,6 +1012,7 @@ export const sendInvoiceEmail = async (orderDoc) => {
     toEmail,
     items,
     couponDiscount,
+    prepaidDiscount,
     deliveryFee,
     grandTotal,
     senderEmail: sender.email,
@@ -1025,7 +1069,11 @@ export const sendOrderPlacedEmail = async (orderDoc) => {
   const items = Array.isArray(order.items) ? order.items : [];
   const orderNum = String(order.orderNumber || order._id || "").trim();
   const grandTotal = Number(order.totalAmount || 0);
+  const couponDiscount = Number(order.couponDiscount || 0);
+  const prepaidDiscount = Number(order.prepaidDiscount || 0);
+  const deliveryFee = Number(order.deliveryFee || 0);
   const paymentMode = formatPaymentMode(order);
+  const addrLines = formatOrderAddressLines(order);
 
   const itemsListHtml = items
     .map((it) => {
@@ -1049,6 +1097,26 @@ export const sendOrderPlacedEmail = async (orderDoc) => {
     })
     .join("");
 
+  const summaryExtrasHtml =
+    (deliveryFee > 0
+      ? `<tr>
+          <td colspan="2" style="border:1px solid #d1d5db;padding:8px;text-align:right;">Delivery Fee</td>
+          <td style="border:1px solid #d1d5db;padding:8px;text-align:right;">${formatINR(deliveryFee)}</td>
+        </tr>`
+      : "") +
+    (couponDiscount > 0
+      ? `<tr>
+          <td colspan="2" style="border:1px solid #d1d5db;padding:8px;text-align:right;">Less: Coupon (${escapeHtml(order.couponCode || "Coupon")})</td>
+          <td style="border:1px solid #d1d5db;padding:8px;text-align:right;">-${formatINR(couponDiscount)}</td>
+        </tr>`
+      : "") +
+    (prepaidDiscount > 0
+      ? `<tr>
+          <td colspan="2" style="border:1px solid #d1d5db;padding:8px;text-align:right;">Less: Prepaid Discount</td>
+          <td style="border:1px solid #d1d5db;padding:8px;text-align:right;">-${formatINR(prepaidDiscount)}</td>
+        </tr>`
+      : "");
+
   const htmlContent = `
     <div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#111827;font-size:13px;">
       <h2 style="margin:0 0 8px;color:#111827;">Order Placed Successfully</h2>
@@ -1057,7 +1125,7 @@ export const sendOrderPlacedEmail = async (orderDoc) => {
       <div style="background:#f9fafb;border:1px solid #e5e7eb;padding:10px 12px;margin-bottom:14px;">
         <div><strong>Order ID:</strong> ${escapeHtml(orderNum)}</div>
         <div><strong>Payment Mode:</strong> ${escapeHtml(paymentMode)}</div>
-        <div><strong>Address / Store:</strong> ${escapeHtml(order.address || "-")}</div>
+        <div><strong>Address / Store:</strong> ${escapeHtml(addrLines.join(" | ") || "-")}</div>
       </div>
 
       <table style="width:100%;border-collapse:collapse;margin-bottom:14px;">
@@ -1070,6 +1138,7 @@ export const sendOrderPlacedEmail = async (orderDoc) => {
         </thead>
         <tbody>
           ${itemsListHtml}
+          ${summaryExtrasHtml}
           <tr>
             <td colspan="2" style="border:1px solid #d1d5db;padding:8px;text-align:right;font-weight:700;">Total Amount</td>
             <td style="border:1px solid #d1d5db;padding:8px;text-align:right;font-weight:700;">${formatINR(grandTotal)}</td>
