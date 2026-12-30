@@ -91,6 +91,57 @@ const parseStrictNumber = (val, fallback = 0) => {
   return Number.isFinite(num) ? num : fallback;
 };
 
+const formatSpecLabel = (key) =>
+  String(key || "")
+    .replace(/([A-Z])/g, " $1")
+    .replace(/[_-]+/g, " ")
+    .replace(/^\w/, (c) => c.toUpperCase())
+    .trim();
+
+const isPlaceholderValue = (val = "") => {
+  const clean = String(val || "")
+    .trim()
+    .toLowerCase();
+  return !clean || clean === "standard" || clean === "n/a" || clean === "none";
+};
+
+const canonicalSpecKey = (label = "") => {
+  const k = String(label)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+  if (k === "batterymah" || k === "battery") return "battery";
+  if (
+    k === "displaypixel" ||
+    k === "displayresolution" ||
+    k === "pixel" ||
+    k === "resolution"
+  ) {
+    return "display";
+  }
+  if (
+    k === "colorvariant" ||
+    k === "availablecolors" ||
+    k === "colour" ||
+    k === "color"
+  ) {
+    return "color";
+  }
+  if (k === "connectivitypower" || k === "connectivity") {
+    return "connectivity";
+  }
+  if (k === "ramstorage" || k === "storage" || k === "ram") {
+    return "storage";
+  }
+  if (k === "modeltitle" || k === "title" || k === "name") {
+    return "title";
+  }
+  if (k === "modelnumber" || k === "model") {
+    return "model";
+  }
+  return k;
+};
+
 const getProductPrice = (item) =>
   Math.max(
     0,
@@ -313,13 +364,27 @@ const getHighlightsList = (item) => {
 
 const getTechnicalSpecsRows = (item, resolvedId, priceVal, mrpVal, stockVal) => {
   const rows = [];
-  const pushRow = (label, value) => {
-    if (value === undefined || value === null || String(value).trim() === "") {
-      return;
-    }
-    if (!rows.some((r) => r.label.toLowerCase() === label.toLowerCase())) {
-      rows.push({ label, value: String(value).trim() });
-    }
+  const seenKeys = new Set();
+
+  const skipRawSpecKeys = new Set([
+    "batterymah",
+    "connectivitypower",
+    "displaypixel",
+    "colorvariant",
+    "availablecolors",
+    "smellvariantslist",
+  ]);
+
+  const pushRow = (label, value, { allowPlaceholder = false } = {}) => {
+    if (value === undefined || value === null) return;
+    const strVal = String(value).trim();
+    if (!strVal) return;
+    if (!allowPlaceholder && isPlaceholderValue(strVal)) return;
+
+    const key = canonicalSpecKey(label);
+    if (!key || seenKeys.has(key)) return;
+    seenKeys.add(key);
+    rows.push({ label, value: strVal });
   };
 
   if (
@@ -328,26 +393,21 @@ const getTechnicalSpecsRows = (item, resolvedId, priceVal, mrpVal, stockVal) => 
     !Array.isArray(item.specs)
   ) {
     Object.entries(item.specs).forEach(([k, v]) => {
-      if (v !== null && v !== undefined && typeof v !== "object") {
-        pushRow(
-          k
-            .replace(/([A-Z])/g, " $1")
-            .replace(/[_-]+/g, " ")
-            .replace(/^\w/, (c) => c.toUpperCase()),
-          v
-        );
-      }
+      if (v === null || v === undefined || typeof v === "object") return;
+      const rawKey = String(k).toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (skipRawSpecKeys.has(rawKey)) return;
+      pushRow(formatSpecLabel(k), v);
     });
   }
 
   const colors = getProductColors(item);
   const variants = getProductVariants(item, priceVal, mrpVal, stockVal);
 
-  pushRow("Product ID / SKU", resolvedId);
+  pushRow("Product ID / SKU", resolvedId, { allowPlaceholder: true });
   pushRow("Brand", item?.brand);
   pushRow("Category", item?.category);
   pushRow("Model / Title", item?.title || item?.name);
-  pushRow("Color / Variant", colors.join(", ") || item?.color || item?.variant);
+  pushRow("Colour", colors.join(", ") || item?.color || item?.variant);
   if (variants.length > 0) {
     pushRow(
       "Variants",
@@ -361,33 +421,48 @@ const getTechnicalSpecsRows = (item, resolvedId, priceVal, mrpVal, stockVal) => 
             v.stock
           })`;
         })
-        .join(" | ")
+        .join(" | "),
+      { allowPlaceholder: true }
     );
   }
   pushRow("RAM / Storage", item?.storage || item?.ram);
+  pushRow("Processor", item?.processor);
   pushRow(
-    "Connectivity / Power",
-    item?.connectivity || item?.wattage || item?.battery
+    "Battery",
+    item?.batteryMah && Number(item.batteryMah) > 0
+      ? `${item.batteryMah} mAh`
+      : item?.battery || ""
   );
-  pushRow("Selling Price", `₹${priceVal.toLocaleString("en-IN")}`);
+  pushRow("Camera", item?.camera);
+  pushRow("Display Resolution", item?.displayPixel || "");
+  pushRow("Connectivity", item?.connectivity || item?.wattage || "");
+  if (priceVal > 0) {
+    pushRow("Selling Price", `₹${priceVal.toLocaleString("en-IN")}`, {
+      allowPlaceholder: true,
+    });
+  }
   if (mrpVal > priceVal) {
-    pushRow("M.R.P.", `₹${mrpVal.toLocaleString("en-IN")}`);
+    pushRow("M.R.P.", `₹${mrpVal.toLocaleString("en-IN")}`, {
+      allowPlaceholder: true,
+    });
     pushRow(
       "You Save",
       `₹${(mrpVal - priceVal).toLocaleString("en-IN")} (${Math.round(
         ((mrpVal - priceVal) / mrpVal) * 100
-      )}%)`
+      )}%)`,
+      { allowPlaceholder: true }
     );
   }
   pushRow(
     "Stock Quantity",
-    stockVal <= 0 ? "0 units (Out of Stock)" : `${stockVal} units`
+    stockVal <= 0 ? "0 units (Out of Stock)" : `${stockVal} units`,
+    { allowPlaceholder: true }
   );
   pushRow("Badge / Tag", item?.badge);
   pushRow("Warranty", item?.warranty);
   pushRow("In The Box", item?.inTheBox);
 
-  const skipKeys = new Set([
+  const skipTopLevelKeys = new Set([
     "_id",
     "id",
     "_resolvedId",
@@ -419,9 +494,13 @@ const getTechnicalSpecsRows = (item, resolvedId, priceVal, mrpVal, stockVal) => 
     "variant",
     "storage",
     "ram",
+    "processor",
+    "camera",
+    "displayPixel",
     "connectivity",
     "wattage",
     "battery",
+    "batteryMah",
     "warranty",
     "inTheBox",
     "createdAt",
@@ -430,15 +509,14 @@ const getTechnicalSpecsRows = (item, resolvedId, priceVal, mrpVal, stockVal) => 
   ]);
 
   Object.entries(item || {}).forEach(([key, val]) => {
-    if (!skipKeys.has(key) && val !== null && val !== undefined && val !== "") {
+    if (
+      !skipTopLevelKeys.has(key) &&
+      val !== null &&
+      val !== undefined &&
+      val !== ""
+    ) {
       if (typeof val !== "object") {
-        pushRow(
-          key
-            .replace(/([A-Z])/g, " $1")
-            .replace(/[_-]+/g, " ")
-            .replace(/^\w/, (c) => c.toUpperCase()),
-          val
-        );
+        pushRow(formatSpecLabel(key), val);
       }
     }
   });
