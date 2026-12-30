@@ -55,6 +55,12 @@ const CATEGORY_MATCHERS = {
     cat.includes("cover") ||
     cat.includes("case") ||
     cat.includes("tempered"),
+  perfumes: (cat) =>
+    cat.includes("perfume") ||
+    cat.includes("fragrance") ||
+    cat.includes("scent") ||
+    cat.includes("attar") ||
+    cat.includes("mist"),
 };
 
 const TITLE_FALLBACKS = {
@@ -69,6 +75,10 @@ const TITLE_FALLBACKS = {
     /\b(charger|cable|power\s*bank|adapter)\b/i.test(title),
   accessories: (title) =>
     /\b(accessor(y|ies)|cover|case|tempered|glass|screen\s*guard|stand|holder|mount)\b/i.test(
+      title
+    ),
+  perfumes: (title) =>
+    /\b(perfumes?|fragrances?|scents?|edp|edt|attar|body\s*mist|oud)\b/i.test(
       title
     ),
 };
@@ -131,6 +141,7 @@ const categoryFilters = [
   { label: "Smartwatch", value: "Smartwatch" },
   { label: "Chargers", value: "Chargers" },
   { label: "Accessories", value: "Accessories" },
+  { label: "Perfumes", value: "Perfumes" },
 ];
 
 const Home = ({ onAddToCart }) => {
@@ -214,6 +225,16 @@ const Home = ({ onAddToCart }) => {
     return products.filter((item) => {
       const cat = String(item.category || "").trim().toLowerCase();
       const title = String(item.title || item.name || "").trim().toLowerCase();
+      const hasSmellVariants =
+        Array.isArray(item?.smellVariants) && item.smellVariants.length > 0;
+
+      if (filterKey === "perfumes" || filterKey === "perfume") {
+        return (
+          hasSmellVariants ||
+          CATEGORY_MATCHERS.perfumes(cat) ||
+          TITLE_FALLBACKS.perfumes(title)
+        );
+      }
 
       const catMatcher = CATEGORY_MATCHERS[filterKey];
       if (cat) {
