@@ -746,30 +746,9 @@ const Cart = ({
     return Math.min(afterCoupon, potentialPrepaidDiscount);
   }, [isPrepaidSelected, subtotal, safeCouponDiscount, potentialPrepaidDiscount]);
 
-  const headlineLoopItems = useMemo(() => {
-    const msgs = [];
-    if (potentialPrepaidDiscount > 0) {
-      msgs.push(
-        `Prepaid Offer: Save up to ₹${potentialPrepaidDiscount.toLocaleString(
-          "en-IN"
-        )} on UPI / Card / NetBanking`
-      );
-    }
-    if (prepaidEligibleLines.length > 0) {
-      const names = prepaidEligibleLines
-        .slice(0, 2)
-        .map((l) => l.title || l.name)
-        .filter(Boolean)
-        .join(", ");
-      msgs.push(`Selective Prepaid Discount active on ${names}`);
-    }
-    msgs.push("COD orders do not get Prepaid Discount");
-    msgs.push(`COD allowed only up to ₹${COD_MAX_ITEM_PRICE} per item`);
-    msgs.push(
-      `Free All-India Delivery on orders ₹${FREE_DELIVERY_THRESHOLD}+`
-    );
-    return msgs;
-  }, [potentialPrepaidDiscount, prepaidEligibleLines]);
+  // Only show prepaid offer strip for items that actually have prepaidLineDiscount > 0
+  const hasPrepaidOfferInCart =
+    prepaidEligibleLines.length > 0 && potentialPrepaidDiscount > 0;
 
   // Distribute coupon discount proportionally to compute effective per-unit COD eligibility
   const codEvaluationLines = useMemo(() => {
@@ -1401,40 +1380,37 @@ const Cart = ({
 
   return (
     <div className="bg-gray-100 min-h-screen py-5 sm:py-7">
-      <style>{`
-        @keyframes zdHeadlineLoop {
-          0% { transform: translateX(0%); }
-          100% { transform: translateX(-50%); }
-        }
-        .zd-headline-track {
-          display: flex;
-          width: max-content;
-          animation: zdHeadlineLoop 26s linear infinite;
-        }
-        .zd-headline-loop:hover .zd-headline-track {
-          animation-play-state: paused;
-        }
-      `}</style>
-
       <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 space-y-4">
-        {/* Seamless Prepaid / COD Headline Loop Banner */}
-        <div className="zd-headline-loop bg-[#131921] text-white rounded-xl border border-slate-800 overflow-hidden py-2 px-3 shadow-xs">
-          <div className="zd-headline-track items-center gap-8 text-[11px] sm:text-xs font-bold">
-            {[0, 1].map((dupIdx) => (
-              <div key={dupIdx} className="flex items-center gap-8 shrink-0">
-                {headlineLoopItems.map((msg, i) => (
-                  <span
-                    key={`${dupIdx}-${i}`}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                    <span>{msg}</span>
-                  </span>
-                ))}
+        {/* Clean, Mobile-First Prepaid Offer Strip (only for eligible items) */}
+        {hasPrepaidOfferInCart && (
+          <div className="bg-gradient-to-r from-[#131921] via-slate-900 to-[#131921] text-white rounded-xl border border-slate-800 px-3.5 py-2.5 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-start sm:items-center gap-2 min-w-0">
+              <span className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+                <Sparkles className="w-3.5 h-3.5" />
+              </span>
+              <div className="min-w-0 text-xs">
+                <p className="font-extrabold text-white">
+                  Save ₹{potentialPrepaidDiscount.toLocaleString("en-IN")} on UPI /
+                  Card / NetBanking
+                </p>
+                <p className="text-[11px] text-slate-300 truncate">
+                  Eligible:{" "}
+                  {prepaidEligibleLines
+                    .map(
+                      (l) =>
+                        `${l.title || l.name} (-₹${Number(
+                          l._prepaidLineDiscount || 0
+                        ).toLocaleString("en-IN")})`
+                    )
+                    .join(" • ")}
+                </p>
               </div>
-            ))}
+            </div>
+            <span className="text-[10px] font-bold text-amber-300 bg-amber-500/10 border border-amber-400/30 rounded-md px-2 py-0.5 self-start sm:self-center shrink-0">
+              COD: ₹0 prepaid off
+            </span>
           </div>
-        </div>
+        )}
 
         <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-3 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1906,7 +1882,7 @@ const Cart = ({
                   </div>
                 )}
 
-                {potentialPrepaidDiscount > 0 && (
+                {hasPrepaidOfferInCart && (
                   <div className="flex justify-between text-emerald-700 font-semibold">
                     <span>
                       {isPrepaidSelected
@@ -2209,7 +2185,7 @@ const Cart = ({
               </span>
             </div>
 
-            {potentialPrepaidDiscount > 0 && (
+            {hasPrepaidOfferInCart && (
               <div
                 className={`rounded-xl border p-3 text-xs flex items-center justify-between gap-2 ${
                   isPrepaidSelected
