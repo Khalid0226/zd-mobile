@@ -355,22 +355,33 @@ const parseJpegDimensions = (buf) => {
   return null;
 };
 
-const getLogoJpegBuffer = () => {
-  const rawB64 =
-    typeof process.env.ZD_LOGO_JPEG_BASE64 === "string"
-      ? process.env.ZD_LOGO_JPEG_BASE64
-      : typeof globalThis.ZD_LOGO_JPEG_BASE64 === "string"
-      ? globalThis.ZD_LOGO_JPEG_BASE64
-      : "";
-  const cleanB64 = rawB64.replace(/\s+/g, "");
-  if (!cleanB64) return null;
+const decodeJpegBase64 = (raw = "") => {
+  const clean = String(raw || "")
+    .replace(/^data:image\/jpe?g;base64,/i, "")
+    .replace(/\s+/g, "");
+  if (!clean) return null;
   try {
-    const buf = Buffer.from(cleanB64, "base64");
-    if (!parseJpegDimensions(buf)) return null;
-    return buf;
+    const buf = Buffer.from(clean, "base64");
+    return parseJpegDimensions(buf) ? buf : null;
   } catch {
     return null;
   }
+};
+
+const getLogoJpegBuffer = () => {
+  const topLevelBase64 =
+    typeof ZD_LOGO_JPEG_BASE64 === "string" ? ZD_LOGO_JPEG_BASE64 : "";
+  const candidates = [
+    topLevelBase64,
+    globalThis.ZD_LOGO_JPEG_BASE64,
+    process.env.ZD_LOGO_JPEG_BASE64,
+  ];
+
+  for (const raw of candidates) {
+    const buf = decodeJpegBase64(raw);
+    if (buf) return buf;
+  }
+  return null;
 };
 
 const buildInvoicePdfBase64 = (order, meta) => {
