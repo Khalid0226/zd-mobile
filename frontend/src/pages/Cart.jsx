@@ -376,14 +376,14 @@ const getAllIndiaDeliveryEstimate = (rawPincode = "", subtotal = 0) => {
   const isComplete = pin.length === 6 && !pin.startsWith("0");
 
   if (!isComplete) {
-    const baseFee = subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : 49;
+    const baseFee = 49;
     return {
       pin,
       isComplete: false,
       place: "",
       zone: "All India",
       daysLabel: "Enter a 6-digit pincode",
-      fee: baseFee,
+      fee: subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : baseFee,
       baseFee,
     };
   }
@@ -655,7 +655,6 @@ const Cart = ({
     [cart, catalogProducts]
   );
 
-  // Extract real coupons from cart items (with catalog fallback)
   const availableProductCoupons = useMemo(() => {
     const seen = new Set();
     const list = [];
@@ -695,7 +694,6 @@ const Cart = ({
   const subtotal = cartLines.reduce((sum, line) => sum + line._lineTotal, 0);
   const mrpTotal = cartLines.reduce((sum, line) => sum + line._lineMrpTotal, 0);
 
-  // Re-validate applied coupon when cart changes
   useEffect(() => {
     if (!appliedCouponCode) return;
     const matched = availableProductCoupons.find(
@@ -739,18 +737,15 @@ const Cart = ({
     [cartLines]
   );
 
-  // Strict rule: COD / Pickup => ₹0 prepaid discount; UPI / Card / NetBanking => item-level prepaid discount
   const activePrepaidDiscount = useMemo(() => {
     if (!isPrepaidSelected) return 0;
     const afterCoupon = Math.max(0, subtotal - safeCouponDiscount);
     return Math.min(afterCoupon, potentialPrepaidDiscount);
   }, [isPrepaidSelected, subtotal, safeCouponDiscount, potentialPrepaidDiscount]);
 
-  // Only show prepaid offer strip for items that actually have prepaidLineDiscount > 0
   const hasPrepaidOfferInCart =
     prepaidEligibleLines.length > 0 && potentialPrepaidDiscount > 0;
 
-  // Distribute coupon discount proportionally to compute effective per-unit COD eligibility
   const codEvaluationLines = useMemo(() => {
     if (subtotal <= 0 || safeCouponDiscount <= 0) {
       return cartLines.map((line) => ({
@@ -1381,7 +1376,6 @@ const Cart = ({
   return (
     <div className="bg-gray-100 min-h-screen py-5 sm:py-7">
       <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 space-y-4">
-        {/* Clean, Mobile-First Prepaid Offer Strip (only for eligible items) */}
         {hasPrepaidOfferInCart && (
           <div className="bg-gradient-to-r from-[#131921] via-slate-900 to-[#131921] text-white rounded-xl border border-slate-800 px-3.5 py-2.5 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div className="flex items-start sm:items-center gap-2 min-w-0">
@@ -1899,20 +1893,18 @@ const Cart = ({
                   </div>
                 )}
 
-                <div className="flex justify-between text-gray-600">
-                  <span>
-                    {fulfillmentMode === "pickup"
-                      ? "Store Pickup Fee"
-                      : "All-India Delivery Charges"}
-                  </span>
-                  <span
-                    className={`font-bold tabular-nums ${
-                      deliveryFee === 0 ? "text-emerald-700" : "text-gray-900"
-                    }`}
-                  >
-                    {deliveryFee === 0 ? "FREE" : `₹${deliveryFee}`}
-                  </span>
-                </div>
+                {fulfillmentMode === "delivery" && (
+                  <div className="flex justify-between text-gray-600">
+                    <span>All-India Delivery Charges</span>
+                    <span
+                      className={`font-bold tabular-nums ${
+                        deliveryFee === 0 ? "text-emerald-700" : "text-gray-900"
+                      }`}
+                    >
+                      {deliveryFee === 0 ? "FREE" : `₹${deliveryFee}`}
+                    </span>
+                  </div>
+                )}
 
                 <div className="border-t border-gray-200 pt-2 flex items-baseline justify-between">
                   <span className="text-sm sm:text-base font-black text-gray-900">
@@ -2101,9 +2093,7 @@ const Cart = ({
                           </strong>{" "}
                           &bull; Charge:{" "}
                           <strong className="text-gray-900">
-                            {deliveryEstimate.fee === 0
-                              ? "FREE"
-                              : `₹${deliveryEstimate.fee}`}
+                            ₹{deliveryEstimate.baseFee}
                           </strong>
                         </>
                       ) : (
