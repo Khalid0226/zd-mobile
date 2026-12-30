@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useParams, useNavigate, Link, useLocation } from "react-router-dom";
 import {
   Star,
@@ -649,18 +649,22 @@ const ProductDetail = ({ onAddToCart }) => {
   const [copiedCode, setCopiedCode] = useState("");
   const [appliedCouponCode, setAppliedCouponCode] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    setLoadingProduct((prev) => (product ? prev : true));
+  const fetchLiveProduct = useCallback(
+    async (isActiveRef = { current: true }) => {
+      const noCacheHeaders = {
+        "Cache-Control": "no-cache, no-store, must-revalidate",
+        Pragma: "no-cache",
+        Expires: "0",
+      };
 
-    const fetchLiveProduct = async () => {
       try {
         const { data } = await api.get("/products", {
           params: { _t: Date.now() },
+          headers: noCacheHeaders,
         });
         const list = extractProductsList(data);
 
-        if (!active) return;
+        if (!isActiveRef.current) return;
         setCatalog(list);
         syncCatalogCache(list);
 
@@ -669,29 +673,61 @@ const ProductDetail = ({ onAddToCart }) => {
         );
         if (found) {
           setProduct(found);
-        } else {
-          const singleRes = await api.get(`/products/${id}`, {
-            params: { _t: Date.now() },
-          });
-          if (!active) return;
-          const singleProd = singleRes?.data?.product || singleRes?.data || null;
-          setProduct(
-            singleProd && (singleProd._id || singleProd.id) ? singleProd : null
-          );
+          return;
         }
+
+        const singleRes = await api.get(`/products/${id}`, {
+          params: { _t: Date.now() },
+          headers: noCacheHeaders,
+        });
+        if (!isActiveRef.current) return;
+        const singleProd =
+          singleRes?.data?.product || singleRes?.data?.data || singleRes?.data || null;
+        setProduct(
+          singleProd && (singleProd._id || singleProd.id) ? singleProd : null
+        );
       } catch {
         // Keep current product state if request fails
       } finally {
-        if (active) setLoadingProduct(false);
+        if (isActiveRef.current) setLoadingProduct(false);
+      }
+    },
+    [id]
+  );
+
+  useEffect(() => {
+    const activeRef = { current: true };
+    setLoadingProduct((prev) => (product ? prev : true));
+    fetchLiveProduct(activeRef);
+
+    const handleRefresh = () => {
+      if (document.visibilityState === "hidden") return;
+      fetchLiveProduct(activeRef);
+    };
+
+    const handleStorage = (e) => {
+      if (
+        e.key === "zd_home_products_cache_v1" ||
+        e.key === "zd_shop_products_cache_v1" ||
+        e.key === "zd_stock_updated_at"
+      ) {
+        fetchLiveProduct(activeRef);
       }
     };
 
-    fetchLiveProduct();
+    window.addEventListener("focus", handleRefresh);
+    window.addEventListener("pageshow", handleRefresh);
+    document.addEventListener("visibilitychange", handleRefresh);
+    window.addEventListener("storage", handleStorage);
 
     return () => {
-      active = false;
+      activeRef.current = false;
+      window.removeEventListener("focus", handleRefresh);
+      window.removeEventListener("pageshow", handleRefresh);
+      document.removeEventListener("visibilitychange", handleRefresh);
+      window.removeEventListener("storage", handleStorage);
     };
-  }, [id]);
+  }, [fetchLiveProduct]);
 
   const basePrice = Math.max(
     0,
@@ -736,6 +772,19 @@ const ProductDetail = ({ onAddToCart }) => {
   const [selectedImage, setSelectedImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [addedToast, setAddedToast] = useState(false);
+
+  const imgBoxRef = useRef(null);
+  const zoomPanelRef = useRef(null);
+  const [isZooming, setIsZooming] = useState(false);
+  const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
+  const [boxSize, setBoxSize] = useState({ width: 400, height: 400 });
+  const [cursorPos, setCursorPos] = useState({ x: 200, y: 200 });
+  const [panelSize, setPanelSize] = useState({ width: 680, height: 460 });
+
+  const touchStartX = useRef(null);
+  const touchStartY = useRef(null);
+  const touchDeltaX = useRef(0);
+  const didSwipeRef = useRef(false);
 
   useEffect(() => {
     if (!productColors.length) {
@@ -796,19 +845,6 @@ const ProductDetail = ({ onAddToCart }) => {
       ),
     [product, activeColorObj, basePrice, baseMrp, overallStockNum]
   );
-
-  const imgBoxRef = useRef(null);
-  const zoomPanelRef = useRef(null);
-  const [isZooming, setIsZooming] = useState(false);
-  const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
-  const [boxSize, setBoxSize] = useState({ width: 400, height: 400 });
-  const [cursorPos, setCursorPos] = useState({ x: 200, y: 200 });
-  const [panelSize, setPanelSize] = useState({ width: 680, height: 460 });
-
-  const touchStartX = useRef(null);
-  const touchStartY = useRef(null);
-  const touchDeltaX = useRef(0);
-  const didSwipeRef = useRef(false);
 
   const activeVariant = productVariants[selectedVariantIdx] || null;
 
