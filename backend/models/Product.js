@@ -146,6 +146,21 @@ const couponSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const prepaidDiscountSchema = new mongoose.Schema(
+  {
+    enabled: { type: Boolean, default: false },
+    discountType: {
+      type: String,
+      enum: ["flat", "percent"],
+      default: "flat",
+    },
+    discountValue: { type: Number, default: 0, min: 0 },
+    minOrderValue: { type: Number, default: 0, min: 0 },
+    maxDiscount: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
 const productSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true, index: true },
@@ -184,6 +199,16 @@ const productSchema = new mongoose.Schema(
           !Array.isArray(arr) || arr.length <= MAX_PRODUCT_COUPONS,
         message: `A product can have at most ${MAX_PRODUCT_COUPONS} coupons`,
       },
+    },
+    prepaidDiscount: {
+      type: prepaidDiscountSchema,
+      default: () => ({
+        enabled: false,
+        discountType: "flat",
+        discountValue: 0,
+        minOrderValue: 0,
+        maxDiscount: 0,
+      }),
     },
     color: { type: String, default: "Standard", trim: true },
     colors: { type: [String], default: [] },
@@ -269,6 +294,23 @@ productSchema.pre("validate", function normalizeOffersAndCoupons() {
     }
     this.coupons = cleaned;
   }
+
+  const rawPrepaid =
+    this.prepaidDiscount && typeof this.prepaidDiscount === "object"
+      ? this.prepaidDiscount
+      : {};
+  const prepaidType =
+    rawPrepaid.discountType === "percent" ? "percent" : "flat";
+  const rawPrepaidVal = Math.max(0, Number(rawPrepaid.discountValue) || 0);
+  const prepaidEnabled = Boolean(rawPrepaid.enabled) && rawPrepaidVal > 0;
+  this.prepaidDiscount = {
+    enabled: prepaidEnabled,
+    discountType: prepaidType,
+    discountValue:
+      prepaidType === "percent" ? Math.min(100, rawPrepaidVal) : rawPrepaidVal,
+    minOrderValue: Math.max(0, Number(rawPrepaid.minOrderValue) || 0),
+    maxDiscount: Math.max(0, Number(rawPrepaid.maxDiscount) || 0),
+  };
 
   if (Array.isArray(this.smellVariants)) {
     this.smellVariants = this.smellVariants

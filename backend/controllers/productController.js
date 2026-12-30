@@ -97,6 +97,26 @@ const normalizeCoupons = (rawCoupons = []) => {
   return result;
 };
 
+const normalizePrepaidDiscount = (rawPrepaid = {}) => {
+  const src =
+    rawPrepaid && typeof rawPrepaid === "object" && !Array.isArray(rawPrepaid)
+      ? rawPrepaid
+      : {};
+  const discountType = src.discountType === "percent" ? "percent" : "flat";
+  const rawValue = toNonNegNumber(src.discountValue, 0);
+  const discountValue =
+    discountType === "percent" ? Math.min(100, rawValue) : rawValue;
+  const enabled = Boolean(src.enabled) && discountValue > 0;
+
+  return {
+    enabled,
+    discountType,
+    discountValue,
+    minOrderValue: toNonNegNumber(src.minOrderValue, 0),
+    maxDiscount: toNonNegNumber(src.maxDiscount, 0),
+  };
+};
+
 const normalizeSmellVariants = (
   rawSmellVariants = [],
   basePrice = 0,
@@ -549,6 +569,7 @@ const buildProductPayload = (body = {}) => {
     offerTag: String(body.offerTag ?? "").trim(),
     offerNote: String(body.offerNote ?? "").trim(),
     coupons: normalizeCoupons(body.coupons),
+    prepaidDiscount: normalizePrepaidDiscount(body.prepaidDiscount),
     color: primaryColor,
     colors: colorsList,
     colorImages: colorImagesMap,
@@ -579,8 +600,21 @@ export const getProducts = async (req, res) => {
     const { category, search, q } = req.query || {};
     const filter = {};
 
-    if (category && String(category).trim() && category !== "All") {
-      filter.category = String(category).trim();
+    const rawCategory = String(category || "").trim();
+    if (rawCategory && rawCategory !== "All") {
+      const catLower = rawCategory.toLowerCase();
+      if (
+        catLower === "perfumes" ||
+        catLower === "perfume" ||
+        catLower === "fragrances"
+      ) {
+        filter.$or = [
+          { category: { $regex: /^(perfumes?|fragrances?|attar|mist)$/i } },
+          { "smellVariants.0": { $exists: true } },
+        ];
+      } else {
+        filter.category = rawCategory;
+      }
     }
 
     const rawSearch = String(q ?? search ?? "").trim().slice(0, 100);

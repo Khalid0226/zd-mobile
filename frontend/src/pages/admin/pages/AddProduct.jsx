@@ -19,6 +19,14 @@ const emptyImages = ["", "", "", "", "", ""];
 const isPerfumeCategoryName = (category = "") =>
   /perfume|fragrance|attar|mist|cologne/i.test(String(category || ""));
 
+const createDefaultPrepaidDiscount = () => ({
+  enabled: false,
+  discountType: "flat",
+  discountValue: "",
+  minOrderValue: "0",
+  maxDiscount: "0",
+});
+
 const createEmptyCoupon = () => ({
   code: "",
   discountType: "flat",
@@ -159,6 +167,7 @@ const initialFormState = {
   offerTag: "",
   offerNote: "",
   coupons: [],
+  prepaidDiscount: createDefaultPrepaidDiscount(),
   color: "",
   colorsText: "",
   colorImages: {},
@@ -209,6 +218,27 @@ const extractInitialCoupons = (found) => {
     maxDiscount: String(c?.maxDiscount ?? 0),
     isActive: c?.isActive !== false,
   }));
+};
+
+const extractInitialPrepaidDiscount = (found) => {
+  const raw = found?.prepaidDiscount;
+  if (!raw || typeof raw !== "object") {
+    return createDefaultPrepaidDiscount();
+  }
+  const val = Number(raw.discountValue);
+  return {
+    enabled: Boolean(raw.enabled),
+    discountType: raw.discountType === "percent" ? "percent" : "flat",
+    discountValue:
+      raw.discountValue !== undefined &&
+      raw.discountValue !== null &&
+      Number.isFinite(val) &&
+      val > 0
+        ? String(val)
+        : "",
+    minOrderValue: String(raw.minOrderValue ?? 0),
+    maxDiscount: String(raw.maxDiscount ?? 0),
+  };
 };
 
 const extractInitialSmellVariants = (
@@ -435,6 +465,7 @@ const mapProductToFormState = (found) => {
     offerTag: String(found.offerTag || "").trim(),
     offerNote: String(found.offerNote || "").trim(),
     coupons: extractInitialCoupons(found),
+    prepaidDiscount: extractInitialPrepaidDiscount(found),
     color: found.color || colorsList[0] || "",
     colorsText: colorsList.join(", "),
     colorImages: colorImagesMap,
@@ -561,6 +592,7 @@ const AddProduct = () => {
       : {
           ...initialFormState,
           coupons: [],
+          prepaidDiscount: createDefaultPrepaidDiscount(),
           smellVariants: [],
           descriptionLines: [""],
           colorOptions: [],
@@ -579,6 +611,7 @@ const AddProduct = () => {
       setFormData({
         ...initialFormState,
         coupons: [],
+        prepaidDiscount: createDefaultPrepaidDiscount(),
         smellVariants: [],
         descriptionLines: [""],
         colorOptions: [],
@@ -749,6 +782,18 @@ const AddProduct = () => {
     }
 
     setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  // Prepaid Discount handler
+  const handlePrepaidFieldChange = (field, value) => {
+    if (errorMsg) setErrorMsg("");
+    setFormData((prev) => ({
+      ...prev,
+      prepaidDiscount: {
+        ...(prev.prepaidDiscount || createDefaultPrepaidDiscount()),
+        [field]: value,
+      },
+    }));
   };
 
   // Smell Variant handlers
@@ -1200,6 +1245,19 @@ const AddProduct = () => {
       if (cleanCoupons.length >= MAX_PRODUCT_COUPONS) break;
     }
 
+    const rawPrepaid = formData.prepaidDiscount || createDefaultPrepaidDiscount();
+    const prepaidType =
+      rawPrepaid.discountType === "percent" ? "percent" : "flat";
+    const rawPrepaidVal = Math.max(0, Number(rawPrepaid.discountValue) || 0);
+    const prepaidDiscountPayload = {
+      enabled: Boolean(rawPrepaid.enabled) && rawPrepaidVal > 0,
+      discountType: prepaidType,
+      discountValue:
+        prepaidType === "percent" ? Math.min(100, rawPrepaidVal) : rawPrepaidVal,
+      minOrderValue: Math.max(0, Number(rawPrepaid.minOrderValue) || 0),
+      maxDiscount: Math.max(0, Number(rawPrepaid.maxDiscount) || 0),
+    };
+
     const parsedSmellVariants = (formData.smellVariants || [])
       .map((sv) => {
         const name = String(sv?.name || "").trim();
@@ -1426,6 +1484,7 @@ const AddProduct = () => {
       offerTag: formData.offerTag.trim(),
       offerNote: formData.offerNote.trim(),
       coupons: cleanCoupons,
+      prepaidDiscount: prepaidDiscountPayload,
       color: primaryColor,
       colors: parsedColors,
       colorImages: cleanColorImages,
@@ -1544,7 +1603,7 @@ const AddProduct = () => {
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5">
             {isEditMode
-              ? "Product details, stock, pricing, colour-wise images, smell variants, coupons aur gallery update karein"
+              ? "Product details, stock, pricing, colour-wise images, smell variants, coupons, prepaid offer aur gallery update karein"
               : "ZD Mobile & Accessories catalog mein naya product ya perfume add karein (3 images required, 3 optional)"}
           </p>
         </div>
@@ -1772,7 +1831,7 @@ const AddProduct = () => {
 
                 {couponRows.length === 0 ? (
                   <p className="text-[11px] text-gray-500 bg-white/80 border border-dashed border-gray-200 rounded-lg px-3 py-2">
-                    Koi custom coupon add nahi hai. Zaroorat ho toh "Add Coupon" par click karein.
+                    Koi custom coupon add nahi hai. Zaroorat ho toh &quot;Add Coupon&quot; par click karein.
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -1890,6 +1949,84 @@ const AddProduct = () => {
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Selective Prepaid Discount */}
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-black text-gray-900">
+                      Prepaid Discount (UPI / Card / NetBanking)
+                    </p>
+                    <p className="text-[11px] text-gray-500">
+                      Sirf is product ke prepaid orders par extra discount dena ho toh enable karein
+                    </p>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 text-xs font-bold text-emerald-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.prepaidDiscount?.enabled)}
+                      onChange={(e) =>
+                        handlePrepaidFieldChange("enabled", e.target.checked)
+                      }
+                      className="accent-emerald-600 w-4 h-4 cursor-pointer"
+                    />
+                    Enable Prepaid Offer
+                  </label>
+                </div>
+
+                {formData.prepaidDiscount?.enabled && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-white p-3 rounded-xl border border-emerald-200/80">
+                    <select
+                      value={formData.prepaidDiscount?.discountType || "flat"}
+                      onChange={(e) =>
+                        handlePrepaidFieldChange("discountType", e.target.value)
+                      }
+                      className="h-9 border border-gray-300 rounded-lg px-2.5 text-xs font-bold text-gray-900 bg-white outline-none focus:border-emerald-500"
+                    >
+                      <option value="flat">Flat ₹ Off</option>
+                      <option value="percent">Percent % Off</option>
+                    </select>
+
+                    <input
+                      type="number"
+                      min="0"
+                      value={formData.prepaidDiscount?.discountValue ?? ""}
+                      onChange={(e) =>
+                        handlePrepaidFieldChange("discountValue", e.target.value)
+                      }
+                      placeholder={
+                        formData.prepaidDiscount?.discountType === "percent"
+                          ? "Off %"
+                          : "Off ₹"
+                      }
+                      className="h-9 border border-gray-300 rounded-lg px-3 text-xs font-semibold tabular-nums text-gray-900 outline-none focus:border-emerald-500"
+                    />
+
+                    <input
+                      type="number"
+                      min="0"
+                      value={formData.prepaidDiscount?.minOrderValue ?? "0"}
+                      onChange={(e) =>
+                        handlePrepaidFieldChange("minOrderValue", e.target.value)
+                      }
+                      placeholder="Min Order ₹"
+                      className="h-9 border border-gray-300 rounded-lg px-3 text-xs font-semibold tabular-nums text-gray-900 outline-none focus:border-emerald-500"
+                    />
+
+                    <input
+                      type="number"
+                      min="0"
+                      value={formData.prepaidDiscount?.maxDiscount ?? "0"}
+                      onChange={(e) =>
+                        handlePrepaidFieldChange("maxDiscount", e.target.value)
+                      }
+                      placeholder="Max Cap ₹ (0 = none)"
+                      className="h-9 border border-gray-300 rounded-lg px-3 text-xs font-semibold tabular-nums text-gray-900 outline-none focus:border-emerald-500"
+                    />
                   </div>
                 )}
               </div>
