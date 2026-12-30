@@ -61,7 +61,8 @@ const PAYMENT_OPTIONS = [
   {
     id: "Cash on Delivery / Pickup",
     title: "Pay on Delivery / Store Pickup",
-    subtitle: "Available only for orders up to ₹999 (incl. delivery) • No Prepaid Discount",
+    subtitle:
+      "Available only for orders up to ₹999 (incl. delivery) • No Prepaid Discount",
     icon: Banknote,
     isOnlineRazorpay: false,
     isCod: true,
@@ -802,8 +803,10 @@ const Cart = ({
   );
   const grandTotal = Math.max(0, discountedSubtotal + deliveryFee);
 
-  // COD must be disabled if any item OR the final grandTotal (incl. delivery) exceeds ₹999
-  const isCodTotalEligible = grandTotal <= COD_MAX_ITEM_PRICE;
+  // Check COD against pre-prepaid total so switching to UPI doesn't bounce COD back to enabled
+  const codEligibleTotal =
+    Math.max(0, subtotal - safeCouponDiscount) + deliveryFee;
+  const isCodTotalEligible = codEligibleTotal <= COD_MAX_ITEM_PRICE;
   const isCodEligible = codIneligibleLines.length === 0 && isCodTotalEligible;
 
   useEffect(() => {
@@ -2247,12 +2250,17 @@ const Cart = ({
                 return (
                   <label
                     key={option.id}
-                    onClick={() => {
-                      if (!disabled) setPaymentMethod(option.id);
+                    aria-disabled={disabled}
+                    onClick={(e) => {
+                      if (disabled) {
+                        e.preventDefault();
+                        return;
+                      }
+                      setPaymentMethod(option.id);
                     }}
-                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition ${
+                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition select-none ${
                       disabled
-                        ? "border-gray-200 bg-gray-100/80 opacity-60 cursor-not-allowed"
+                        ? "border-gray-200 bg-gray-100/90 opacity-55 cursor-not-allowed pointer-events-none"
                         : active
                         ? "border-orange-500 bg-orange-50/70 shadow-2xs cursor-pointer"
                         : "border-gray-200 hover:bg-gray-50 cursor-pointer"
@@ -2280,11 +2288,7 @@ const Cart = ({
                         />
                       </div>
                       <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
-                        {disabled
-                          ? !isCodTotalEligible
-                            ? `Not eligible — order total is above ₹${COD_MAX_ITEM_PRICE} incl. delivery`
-                            : `Not eligible — item(s) still above ₹${COD_MAX_ITEM_PRICE} after discount`
-                          : option.subtitle}
+                        {option.subtitle}
                       </p>
                     </div>
                   </label>
