@@ -98,7 +98,7 @@ const ProductCard = ({ product, onAddToCart }) => {
             </h3>
           </Link>
 
-          {/* {(rating > 0 || reviewCount > 0) && (
+          {(rating > 0 || reviewCount > 0) && (
             <div className="flex items-center gap-1 mt-1.5">
               <div className="flex items-center bg-orange-500 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-xs gap-0.5">
                 <span>{rating}</span>
@@ -108,7 +108,7 @@ const ProductCard = ({ product, onAddToCart }) => {
                 <span className="text-xs text-gray-500">({reviewCount})</span>
               )}
             </div>
-          )} */}
+          )}
 
           {product.isHotDeal && (
             <span className="inline-block mt-2 bg-orange-100 text-orange-700 border border-orange-200 text-[10px] font-bold px-2 py-0.5 rounded-xs">
