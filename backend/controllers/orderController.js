@@ -162,15 +162,53 @@ const normalizeUnitsForQty = (rawUnits = [], qty = 1, existingUnits = []) => {
   return result;
 };
 
+const parseVariantAndSmellFromItem = (item = {}) => {
+  const rawVariant = String(
+    item?.variant || item?.storage || item?.ram || item?.selectedVariant || ""
+  ).trim();
+  let smellVariant = String(
+    item?.smellVariant || item?.scentVariant || item?.smell || ""
+  ).trim();
+  let volumeLabel = String(
+    item?.volumeLabel || item?.bottleSize || item?.volume || ""
+  ).trim();
+
+  if (!smellVariant || !volumeLabel) {
+    const parenMatch = rawVariant.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
+    if (parenMatch) {
+      if (!smellVariant) smellVariant = parenMatch[1].trim();
+      if (!volumeLabel) volumeLabel = parenMatch[2].trim();
+    } else {
+      const bulletMatch = rawVariant.match(/^(.+?)\s*[•|]\s*(.+)$/);
+      if (bulletMatch) {
+        if (!smellVariant) smellVariant = bulletMatch[1].trim();
+        if (!volumeLabel) volumeLabel = bulletMatch[2].trim();
+      }
+    }
+  }
+
+  const color = String(
+    item?.color || item?.colour || item?.selectedColor || ""
+  ).trim();
+
+  return {
+    color,
+    variant: rawVariant,
+    smellVariant,
+    volumeLabel,
+  };
+};
+
 const toPlainItem = (item = {}) => {
   const obj = item?.toObject ? item.toObject() : item;
   const qty = Math.max(1, toNonNegInt(obj?.qty ?? obj?.quantity, 1));
+  const parsed = parseVariantAndSmellFromItem(obj);
   return {
     ...obj,
-    color: String(obj?.color || obj?.colour || obj?.selectedColor || "").trim(),
-    variant: String(
-      obj?.variant || obj?.storage || obj?.ram || obj?.selectedVariant || ""
-    ).trim(),
+    color: parsed.color,
+    variant: parsed.variant,
+    smellVariant: parsed.smellVariant,
+    volumeLabel: parsed.volumeLabel,
     qty,
     units: Array.isArray(obj?.units) ? obj.units : [],
   };
@@ -356,6 +394,93 @@ const findMatchingRamRomIndex = (ramRomList = [], rawVariantLabel = "") => {
   return -1;
 };
 
+const findMatchingSmellIndex = (smellVariants = [], plain = {}) => {
+  if (!Array.isArray(smellVariants) || smellVariants.length === 0) return -1;
+
+  const candidates = [
+    plain?.smellVariant,
+    plain?.color,
+    plain?.variant,
+  ]
+    .map((s) => String(s || "").trim().toLowerCase())
+    .filter(Boolean);
+
+  for (const target of candidates) {
+    const exactIdx = smellVariants.findIndex(
+      (sv) => String(sv?.name || "").trim().toLowerCase() === target
+    );
+    if (exactIdx !== -1) return exactIdx;
+  }
+
+  for (const target of candidates) {
+    const partialIdx = smellVariants.findIndex((sv) => {
+      const svName = String(sv?.name || "").trim().toLowerCase();
+      return svName && (target.includes(svName) || svName.includes(target));
+    });
+    if (partialIdx !== -1) return partialIdx;
+  }
+
+  return -1;
+};
+
+const findMatchingVolumeIndex = (volumeOptions = [], plain = {}) => {
+  if (!Array.isArray(volumeOptions) || volumeOptions.length === 0) return -1;
+
+  const rawLabel = String(plain?.volumeLabel || plain?.variant || "")
+    .trim()
+    .toLowerCase();
+  const rawCompact = normalizeCompact(rawLabel);
+
+  if (rawLabel) {
+    const exactIdx = volumeOptions.findIndex((v) => {
+      const lbl = String(v?.label || "").trim().toLowerCase();
+      const mlLbl = v?.volumeMl ? `${v.volumeMl}ml` : "";
+      return (
+        lbl === rawLabel ||
+        mlLbl === rawLabel ||
+        (rawCompact && normalizeCompact(lbl) === rawCompact)
+      );
+    });
+    if (exactIdx !== -1) return exactIdx;
+
+    const partialIdx = volumeOptions.findIndex((v) => {
+      const lbl = String(v?.label || "").trim().toLowerCase();
+      const mlLbl = v?.volumeMl ? `${v.volumeMl}ml` : "";
+      return (
+        (lbl && rawLabel.includes(lbl)) || (mlLbl && rawLabel.includes(mlLbl))
+      );
+    });
+    if (partialIdx !== -1) return partialIdx;
+  }
+
+  const numericMatch = rawLabel.match(/(\d+)\s*ml/);
+  if (numericMatch) {
+    const ml = Number(numericMatch[1]);
+    return volumeOptions.findIndex((v) => Number(v?.volumeMl) === ml);
+  }
+
+  return -1;
+};
+
+const syncSmellVariantsStock = (productDoc) => {
+  if (!Array.isArray(productDoc?.smellVariants)) return;
+  productDoc.smellVariants.forEach((sv) => {
+    const vols = Array.isArray(sv?.volumeOptions) ? sv.volumeOptions : [];
+    if (vols.length > 0) {
+      let sum = 0;
+      vols.forEach((v) => {
+        const s = toNonNegInt(v.stock, 0);
+        v.stock = s;
+        v.inStock = s > 0;
+        sum += s;
+      });
+      sv.stock = sum;
+    } else {
+      sv.stock = toNonNegInt(sv.stock, 0);
+    }
+  });
+};
+
 const syncVariantInStockFlags = (productDoc) => {
   if (Array.isArray(productDoc?.variants)) {
     productDoc.variants.forEach((v) => {
@@ -377,9 +502,21 @@ const syncVariantInStockFlags = (productDoc) => {
       }
     });
   }
+  syncSmellVariantsStock(productDoc);
 };
 
 const computeProductAvailableStock = (productDoc) => {
+  if (
+    Array.isArray(productDoc?.smellVariants) &&
+    productDoc.smellVariants.length > 0
+  ) {
+    syncSmellVariantsStock(productDoc);
+    return productDoc.smellVariants.reduce(
+      (sum, sv) => sum + toNonNegInt(sv.stock, 0),
+      0
+    );
+  }
+
   if (
     Array.isArray(productDoc?.colorOptions) &&
     productDoc.colorOptions.length > 0
@@ -524,6 +661,25 @@ const applyStockDeltaToProduct = (prod, entry, direction) => {
   const qty = Math.max(1, toNonNegInt(plain?.qty, 1));
   const delta = direction * qty;
 
+  const sIdx = findMatchingSmellIndex(prod.smellVariants, plain);
+  if (sIdx !== -1) {
+    const sv = prod.smellVariants[sIdx];
+    const vols = Array.isArray(sv?.volumeOptions) ? sv.volumeOptions : [];
+    const vIdx = findMatchingVolumeIndex(vols, plain);
+
+    if (vIdx !== -1) {
+      const nextVStock = Math.max(0, toNonNegInt(vols[vIdx].stock, 0) + delta);
+      vols[vIdx].stock = nextVStock;
+      vols[vIdx].inStock = nextVStock > 0;
+      syncSmellVariantsStock(prod);
+      return { mode: "smellVolume", qty };
+    }
+
+    sv.stock = Math.max(0, toNonNegInt(sv.stock, 0) + delta);
+    syncSmellVariantsStock(prod);
+    return { mode: "smell", qty };
+  }
+
   const cIdx = findMatchingColorIndex(prod.colorOptions, plain?.color);
   const colObj = cIdx !== -1 ? prod.colorOptions[cIdx] : null;
   const ramList = Array.isArray(colObj?.ramRomOptions)
@@ -588,12 +744,48 @@ const deductStockForItems = async (normalizedItems) => {
       };
     }
 
+    const perSmellVolumeRequested = new Map();
+    const perSmellRequested = new Map();
     const perRamRomRequested = new Map();
     const perColorRequested = new Map();
     const perTopVariantRequested = new Map();
     let directProductRequested = 0;
 
     for (const entry of bucket.entries) {
+      const sIdx = findMatchingSmellIndex(prod.smellVariants, entry);
+      if (sIdx !== -1) {
+        const sv = prod.smellVariants[sIdx];
+        const vols = Array.isArray(sv?.volumeOptions) ? sv.volumeOptions : [];
+        const vIdx = findMatchingVolumeIndex(vols, entry);
+
+        if (vIdx !== -1 && hasExplicitStock(vols[vIdx])) {
+          const key = `${sIdx}:${vIdx}`;
+          const nextReq = (perSmellVolumeRequested.get(key) || 0) + entry.qty;
+          const avail = toNonNegInt(vols[vIdx].stock, 0);
+          if (nextReq > avail) {
+            return {
+              ok: false,
+              message: `Only ${avail} unit(s) available for "${prod.title}" (${sv.name} - ${vols[vIdx].label}).`,
+            };
+          }
+          perSmellVolumeRequested.set(key, nextReq);
+        } else if (hasExplicitStock(sv)) {
+          const key = `${sIdx}`;
+          const nextReq = (perSmellRequested.get(key) || 0) + entry.qty;
+          const avail = toNonNegInt(sv.stock, 0);
+          if (nextReq > avail) {
+            return {
+              ok: false,
+              message: `Only ${avail} unit(s) available for "${prod.title}" (${sv.name}).`,
+            };
+          }
+          perSmellRequested.set(key, nextReq);
+        } else {
+          directProductRequested += entry.qty;
+        }
+        continue;
+      }
+
       const cIdx = findMatchingColorIndex(prod.colorOptions, entry.color);
       const colObj = cIdx !== -1 ? prod.colorOptions[cIdx] : null;
       const ramList = Array.isArray(colObj?.ramRomOptions)
@@ -664,6 +856,9 @@ const deductStockForItems = async (normalizedItems) => {
       prevColorOptions: prod.colorOptions
         ? JSON.parse(JSON.stringify(prod.colorOptions))
         : [],
+      prevSmellVariants: prod.smellVariants
+        ? JSON.parse(JSON.stringify(prod.smellVariants))
+        : [],
     });
   }
 
@@ -692,6 +887,7 @@ const deductStockForItems = async (normalizedItems) => {
       }
 
       if (typeof prod.markModified === "function") {
+        prod.markModified("smellVariants");
         prod.markModified("colorOptions");
         prod.markModified("variants");
       }
@@ -707,6 +903,7 @@ const deductStockForItems = async (normalizedItems) => {
         snap.prod.stock = snap.prevStock;
         snap.prod.variants = snap.prevVariants;
         snap.prod.colorOptions = snap.prevColorOptions;
+        snap.prod.smellVariants = snap.prevSmellVariants;
         await snap.prod.save();
       } catch {
         // Best-effort rollback
@@ -765,6 +962,7 @@ const restoreStockForOrder = async (orderDoc) => {
     }
 
     if (typeof prod.markModified === "function") {
+      prod.markModified("smellVariants");
       prod.markModified("colorOptions");
       prod.markModified("variants");
     }
@@ -813,12 +1011,11 @@ const buildValidatedOrderPayload = async (
       extractObjectIdString(item._id) ||
       extractObjectIdString(item.id) ||
       "";
-    const variant = String(
-      item.variant || item.storage || item.ram || item.selectedVariant || ""
-    ).trim();
-    const color = String(
-      item.color || item.colour || item.selectedColor || ""
-    ).trim();
+    const parsed = parseVariantAndSmellFromItem(item);
+    const variant = parsed.variant;
+    const color = parsed.color;
+    const smellVariant = parsed.smellVariant;
+    const volumeLabel = parsed.volumeLabel;
 
     const dbProd = await findProductDocByItem(item);
 
@@ -841,6 +1038,16 @@ const buildValidatedOrderPayload = async (
         toNonNegNumber(dbProd.mrp ?? dbProd.originalPrice, basePrice)
       );
 
+      const sIdx = findMatchingSmellIndex(dbProd.smellVariants, {
+        smellVariant,
+        color,
+        variant,
+      });
+      const svObj = sIdx !== -1 ? dbProd.smellVariants[sIdx] : null;
+      const vols = Array.isArray(svObj?.volumeOptions) ? svObj.volumeOptions : [];
+      const vIdx = findMatchingVolumeIndex(vols, { volumeLabel, variant });
+      const matchedVol = vIdx !== -1 ? vols[vIdx] : null;
+
       const cIdx = findMatchingColorIndex(dbProd.colorOptions, color);
       const colObj = cIdx !== -1 ? dbProd.colorOptions[cIdx] : null;
       const ramList = Array.isArray(colObj?.ramRomOptions)
@@ -849,7 +1056,13 @@ const buildValidatedOrderPayload = async (
       const rIdx = findMatchingRamRomIndex(ramList, variant);
       const matchedRam = rIdx !== -1 ? ramList[rIdx] : null;
 
-      if (matchedRam) {
+      if (matchedVol) {
+        price = Math.max(0, toNonNegNumber(matchedVol.price, basePrice));
+        mrp =
+          toNonNegNumber(matchedVol.mrp, 0) > price
+            ? toNonNegNumber(matchedVol.mrp, price)
+            : Math.max(price, baseMrp);
+      } else if (matchedRam) {
         const hasExplicitRPrice =
           matchedRam.price !== undefined &&
           matchedRam.price !== null &&
@@ -865,8 +1078,8 @@ const buildValidatedOrderPayload = async (
             ? toNonNegNumber(matchedRam.mrp, price)
             : Math.max(price, baseMrp);
       } else {
-        const vIdx = findMatchingRamRomIndex(dbProd.variants, variant);
-        const matchedVariant = vIdx !== -1 ? dbProd.variants[vIdx] : null;
+        const vIdx2 = findMatchingRamRomIndex(dbProd.variants, variant);
+        const matchedVariant = vIdx2 !== -1 ? dbProd.variants[vIdx2] : null;
         const delta = matchedVariant
           ? toSignedNumber(matchedVariant.priceDelta, 0)
           : 0;
@@ -883,7 +1096,8 @@ const buildValidatedOrderPayload = async (
       image =
         image ||
         String(
-          colObj?.image ||
+          svObj?.image ||
+            colObj?.image ||
             dbProd.image ||
             (Array.isArray(dbProd.images) ? dbProd.images[0] : "") ||
             ""
@@ -899,6 +1113,8 @@ const buildValidatedOrderPayload = async (
       brand,
       variant,
       color,
+      smellVariant,
+      volumeLabel,
       image,
       qty,
       price,
