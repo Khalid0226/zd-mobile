@@ -172,7 +172,13 @@ const getNormalizedSmellVariants = (product, basePrice = 0, baseMrp = 0) => {
         if (!label) return null;
         const price = Math.max(0, parseStrictNumber(v.price, basePrice));
         const mrp = Math.max(price, parseStrictNumber(v.mrp, baseMrp || price));
-        const stock = Math.max(0, Math.floor(parseStrictNumber(v.stock, 0)));
+        const hasStock =
+          v.stock !== undefined &&
+          v.stock !== null &&
+          String(v.stock).trim() !== "";
+        const stock = hasStock
+          ? Math.max(0, Math.floor(parseStrictNumber(v.stock, 0)))
+          : null;
         return {
           volumeMl: ml,
           label,
@@ -180,16 +186,27 @@ const getNormalizedSmellVariants = (product, basePrice = 0, baseMrp = 0) => {
           mrp,
           stock,
           inStock:
-            v.inStock !== undefined ? Boolean(v.inStock) && stock > 0 : stock > 0,
+            v.inStock !== undefined
+              ? Boolean(v.inStock) && (stock === null || stock > 0)
+              : stock === null
+              ? true
+              : stock > 0,
         };
       })
       .filter(Boolean);
 
-    const totalVolStock = volumeOptions.reduce((sum, v) => sum + v.stock, 0);
+    const numericVols = volumeOptions.filter((v) => v.stock !== null);
+    const totalVolStock = numericVols.reduce((sum, v) => sum + v.stock, 0);
+    const hasSmellStock =
+      sv.stock !== undefined &&
+      sv.stock !== null &&
+      String(sv.stock).trim() !== "";
     const stock =
-      volumeOptions.length > 0
+      numericVols.length > 0
         ? totalVolStock
-        : Math.max(0, Math.floor(parseStrictNumber(sv.stock, 0)));
+        : hasSmellStock
+        ? Math.max(0, Math.floor(parseStrictNumber(sv.stock, 0)))
+        : Math.max(0, Math.floor(parseStrictNumber(product.stock, 0)));
 
     const toNotes = (arr) =>
       Array.isArray(arr)
@@ -850,13 +867,26 @@ const ProductDetail = ({ onAddToCart }) => {
 
   const availableStockForSelection = useMemo(() => {
     if (activeSmellObj) {
-      if (activeVolumeObj) {
+      if (
+        activeVolumeObj &&
+        activeVolumeObj.stock !== null &&
+        activeVolumeObj.stock !== undefined
+      ) {
         return Math.max(
           0,
           Math.floor(parseStrictNumber(activeVolumeObj.stock, 0))
         );
       }
-      return Math.max(0, Math.floor(parseStrictNumber(activeSmellObj.stock, 0)));
+      if (
+        activeSmellObj.stock !== null &&
+        activeSmellObj.stock !== undefined
+      ) {
+        return Math.max(
+          0,
+          Math.floor(parseStrictNumber(activeSmellObj.stock, 0))
+        );
+      }
+      return overallStockNum;
     }
     if (activeVariant) {
       return Math.max(0, Math.floor(parseStrictNumber(activeVariant.stock, 0)));
@@ -879,7 +909,6 @@ const ProductDetail = ({ onAddToCart }) => {
 
   const isOutOfStock =
     availableStockForSelection <= 0 ||
-    (activeSmellObj && activeVolumeObj ? !activeVolumeObj.inStock : false) ||
     (!activeSmellObj && activeVariant ? !activeVariant.inStock : false);
 
   const maxAllowedQty = isOutOfStock
@@ -1691,6 +1720,13 @@ const ProductDetail = ({ onAddToCart }) => {
                               <p className="text-xs font-bold text-gray-900 tabular-nums">
                                 ₹{vol.price.toLocaleString("en-IN")}
                               </p>
+                              {vol.stock !== null && vol.stock !== undefined && (
+                                <p className="text-[10px] font-semibold text-gray-500 tabular-nums">
+                                  {vol.stock > 0
+                                    ? `Stock: ${vol.stock}`
+                                    : "Out of stock"}
+                                </p>
+                              )}
                             </button>
                           );
                         })}
