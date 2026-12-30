@@ -66,6 +66,16 @@ const orderItemSchema = new mongoose.Schema(
       default: "",
       trim: true,
     },
+    smellVariant: {
+      type: String,
+      default: "",
+      trim: true,
+    },
+    volumeLabel: {
+      type: String,
+      default: "",
+      trim: true,
+    },
     image: {
       type: String,
       default: "",
