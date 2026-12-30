@@ -106,6 +106,11 @@ const orderItemSchema = new mongoose.Schema(
       min: 0,
       default: 0,
     },
+    prepaidDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
     units: {
       type: [deviceUnitSchema],
       default: [],
@@ -200,6 +205,10 @@ const orderSchema = new mongoose.Schema(
       default: "UPI (GPay / PhonePe / Paytm)",
       trim: true,
     },
+    isPrepaidPayment: {
+      type: Boolean,
+      default: false,
+    },
     paymentStatus: {
       type: String,
       enum: ["Pending", "Paid", "Failed", "Refunded"],
@@ -264,6 +273,11 @@ const orderSchema = new mongoose.Schema(
       trim: true,
     },
     couponDiscount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    prepaidDiscount: {
       type: Number,
       default: 0,
       min: 0,

@@ -86,6 +86,23 @@ const isCodPaymentMethod = (method = "") => {
   return m === "cod" || m.includes("cash on delivery") || /\bcod\b/.test(m);
 };
 
+const isPrepaidPaymentMethod = (method = "") => {
+  const m = String(method || "").toLowerCase().trim();
+  if (!m || isOfflinePaymentMethod(m)) return false;
+  return (
+    m.includes("prepaid") ||
+    m.includes("razorpay") ||
+    m.includes("upi") ||
+    m.includes("card") ||
+    m.includes("debit") ||
+    m.includes("credit") ||
+    m.includes("netbanking") ||
+    m.includes("net banking") ||
+    m.includes("wallet") ||
+    m.includes("online")
+  );
+};
+
 const getCodEligibilityForItems = (
   items = [],
   couponDiscount = 0,
@@ -243,6 +260,7 @@ const formatOrderResponse = (ord) => {
           qty,
           price,
           lineTotal,
+          prepaidDiscount: toNonNegNumber(it?.prepaidDiscount, 0),
           units: canShowDeviceUnits && Array.isArray(it?.units) ? it.units : [],
         };
       })
@@ -253,6 +271,8 @@ const formatOrderResponse = (ord) => {
     items: formattedItems,
     id: obj.orderNumber || String(obj._id),
     total: toNonNegNumber(obj.totalAmount, 0),
+    isPrepaidPayment: Boolean(obj.isPrepaidPayment),
+    prepaidDiscount: toNonNegNumber(obj.prepaidDiscount, 0),
     trackingNumber,
     courierPartner,
     shippedAt: obj.shippedAt || null,
@@ -656,6 +676,36 @@ const computeServerCouponDiscount = async (
     : { couponCode: "", couponDiscount: 0 };
 };
 
+const computeServerPrepaidDiscount = (
+  productDoc,
+  lineTotal = 0,
+  isPrepaid = false
+) => {
+  if (!isPrepaid || !productDoc || lineTotal <= 0) return 0;
+
+  const cfg = productDoc.prepaidDiscount;
+  if (!cfg || !cfg.enabled) return 0;
+
+  const minOrderValue = Math.max(0, toNonNegNumber(cfg.minOrderValue, 0));
+  if (minOrderValue > 0 && lineTotal < minOrderValue) return 0;
+
+  const rawVal = Math.max(0, toNonNegNumber(cfg.discountValue, 0));
+  if (rawVal <= 0) return 0;
+
+  const discountType = cfg.discountType === "percent" ? "percent" : "flat";
+  let discount =
+    discountType === "percent"
+      ? (lineTotal * Math.min(100, rawVal)) / 100
+      : rawVal;
+
+  const maxDiscount = Math.max(0, toNonNegNumber(cfg.maxDiscount, 0));
+  if (maxDiscount > 0) {
+    discount = Math.min(discount, maxDiscount);
+  }
+
+  return Math.max(0, Math.min(lineTotal, Math.round(discount)));
+};
+
 const applyStockDeltaToProduct = (prod, entry, direction) => {
   const plain = toPlainItem(entry);
   const qty = Math.max(1, toNonNegInt(plain?.qty, 1));
@@ -1001,6 +1051,11 @@ const buildValidatedOrderPayload = async (
     };
   }
 
+  const paymentMethod = String(
+    body.paymentMethod || "UPI (GPay / PhonePe / Paytm)"
+  ).trim();
+  const isPrepaidPayment = isPrepaidPaymentMethod(paymentMethod);
+
   const normalizedItems = [];
 
   for (let idx = 0; idx < rawItems.length; idx += 1) {
@@ -1105,6 +1160,11 @@ const buildValidatedOrderPayload = async (
     }
 
     const lineTotal = price * qty;
+    const itemPrepaidDiscount = computeServerPrepaidDiscount(
+      dbProd,
+      lineTotal,
+      isPrepaidPayment
+    );
 
     normalizedItems.push({
       productId: dbProd ? String(dbProd._id) : rawPid || `item_${idx + 1}`,
@@ -1120,6 +1180,7 @@ const buildValidatedOrderPayload = async (
       price,
       mrp,
       lineTotal,
+      prepaidDiscount: itemPrepaidDiscount,
       units: [],
     });
   }
@@ -1154,13 +1215,25 @@ const buildValidatedOrderPayload = async (
     orderItemsPayload,
     subtotal
   );
+
+  const rawPrepaidSum = orderItemsPayload.reduce(
+    (sum, it) => sum + toNonNegNumber(it.prepaidDiscount, 0),
+    0
+  );
+  const prepaidDiscount = isPrepaidPayment
+    ? Math.max(0, Math.min(Math.max(0, subtotal - couponDiscount), rawPrepaidSum))
+    : 0;
+
   const deliveryFee = computeServerDeliveryFee(
     fulfillmentMode,
     cleanPincode,
     subtotal
   );
-  const totalAmount = Math.max(0, subtotal - couponDiscount + deliveryFee);
-  const totalSavings = itemDiscount + couponDiscount;
+  const totalAmount = Math.max(
+    0,
+    subtotal - couponDiscount - prepaidDiscount + deliveryFee
+  );
+  const totalSavings = itemDiscount + couponDiscount + prepaidDiscount;
 
   return {
     ok: true,
@@ -1168,6 +1241,8 @@ const buildValidatedOrderPayload = async (
     cleanPhone,
     cleanEmail,
     cleanAddress,
+    paymentMethod,
+    isPrepaidPayment,
     normalizedItems,
     orderItemsPayload,
     computedItemsCount,
@@ -1176,6 +1251,7 @@ const buildValidatedOrderPayload = async (
     itemDiscount,
     couponCode,
     couponDiscount,
+    prepaidDiscount,
     totalSavings,
     deliveryFee,
     totalAmount,
@@ -1232,6 +1308,7 @@ const persistOrderWithStockAndEmail = async ({
     address: pricing.cleanAddress,
     orderNote: String(body.orderNote || "").trim(),
     paymentMethod,
+    isPrepaidPayment: Boolean(pricing.isPrepaidPayment),
     paymentStatus,
     razorpayOrderId,
     razorpayPaymentId,
@@ -1245,6 +1322,7 @@ const persistOrderWithStockAndEmail = async ({
     subtotal: pricing.subtotal,
     couponCode: pricing.couponCode,
     couponDiscount: pricing.couponDiscount,
+    prepaidDiscount: pricing.prepaidDiscount,
     totalSavings: pricing.totalSavings,
     deliveryFee: pricing.deliveryFee,
     totalAmount: pricing.totalAmount,
@@ -1326,6 +1404,7 @@ export const createRazorpayOrder = async (req, res) => {
         fulfillmentMode: pricing.fulfillmentMode,
         couponCode: pricing.couponCode || "",
         couponDiscount: String(pricing.couponDiscount || 0),
+        prepaidDiscount: String(pricing.prepaidDiscount || 0),
       },
     });
 
@@ -1336,6 +1415,7 @@ export const createRazorpayOrder = async (req, res) => {
       amount: pricing.totalAmount,
       couponCode: pricing.couponCode,
       couponDiscount: pricing.couponDiscount,
+      prepaidDiscount: pricing.prepaidDiscount,
       amountInPaise,
       currency: "INR",
     });
@@ -1411,9 +1491,7 @@ export const verifyRazorpayPayment = async (req, res) => {
       });
     }
 
-    const paymentMethod = String(
-      body.paymentMethod || "Razorpay (UPI / Card / Net Banking)"
-    ).trim();
+    const paymentMethod = pricing.paymentMethod;
 
     const saved = await persistOrderWithStockAndEmail({
       body,
