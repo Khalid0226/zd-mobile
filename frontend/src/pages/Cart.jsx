@@ -23,6 +23,7 @@ import {
   MapPin,
   LogIn,
   X,
+  Sparkles,
 } from "lucide-react";
 import api, { setStoredAuthToken } from "../api/axios";
 
@@ -51,7 +52,7 @@ const PAYMENT_OPTIONS = [
   {
     id: "UPI (GPay / PhonePe / Paytm)",
     title: "UPI Apps (GPay, PhonePe, Paytm, BHIM)",
-    subtitle: "Instant online payment via Razorpay UPI",
+    subtitle: "Instant online payment via Razorpay UPI • Eligible for Prepaid Offer",
     icon: Smartphone,
     isOnlineRazorpay: true,
     razorpayMethod: "upi",
@@ -60,7 +61,7 @@ const PAYMENT_OPTIONS = [
   {
     id: "Cash on Delivery / Pickup",
     title: "Pay on Delivery / Store Pickup",
-    subtitle: "Available only for products priced up to ₹999",
+    subtitle: "Available only for products priced up to ₹999 • No Prepaid Discount",
     icon: Banknote,
     isOnlineRazorpay: false,
     isCod: true,
@@ -68,7 +69,7 @@ const PAYMENT_OPTIONS = [
   {
     id: "Credit / Debit Card",
     title: "Credit or Debit Card",
-    subtitle: "Visa, Mastercard, RuPay • Secure Razorpay checkout",
+    subtitle: "Visa, Mastercard, RuPay • Eligible for Prepaid Offer",
     icon: CreditCard,
     isOnlineRazorpay: true,
     razorpayMethod: "card",
@@ -77,7 +78,7 @@ const PAYMENT_OPTIONS = [
   {
     id: "Net Banking",
     title: "Net Banking",
-    subtitle: "Major Indian banks supported via Razorpay",
+    subtitle: "Major Indian banks supported • Eligible for Prepaid Offer",
     icon: Building2,
     isOnlineRazorpay: true,
     razorpayMethod: "netbanking",
@@ -94,60 +95,15 @@ const CHECKOUT_STEPS = [
 const FREE_DELIVERY_THRESHOLD = 999;
 
 const REGION_BY_FIRST_DIGIT = {
-  "1": {
-    place: "North India",
-    zone: "North Zone",
-    days: "4–6 days",
-    fee: 99,
-  },
-  "2": {
-    place: "UP / North India",
-    zone: "North Zone",
-    days: "4–6 days",
-    fee: 99,
-  },
-  "3": {
-    place: "Gujarat / West India",
-    zone: "West Zone",
-    days: "3–5 days",
-    fee: 89,
-  },
-  "4": {
-    place: "Maharashtra / West India",
-    zone: "West Zone",
-    days: "4–6 days",
-    fee: 99,
-  },
-  "5": {
-    place: "South India",
-    zone: "South Zone",
-    days: "4–6 days",
-    fee: 99,
-  },
-  "6": {
-    place: "South India",
-    zone: "South Zone",
-    days: "4–6 days",
-    fee: 99,
-  },
-  "7": {
-    place: "East / North-East India",
-    zone: "East Zone",
-    days: "5–7 days",
-    fee: 99,
-  },
-  "8": {
-    place: "Bihar / Jharkhand",
-    zone: "East Zone",
-    days: "4–6 days",
-    fee: 99,
-  },
-  "9": {
-    place: "Special Postal Zone",
-    zone: "Special Zone",
-    days: "5–7 days",
-    fee: 99,
-  },
+  "1": { place: "North India", zone: "North Zone", days: "4–6 days", fee: 99 },
+  "2": { place: "UP / North India", zone: "North Zone", days: "4–6 days", fee: 99 },
+  "3": { place: "Gujarat / West India", zone: "West Zone", days: "3–5 days", fee: 89 },
+  "4": { place: "Maharashtra / West India", zone: "West Zone", days: "4–6 days", fee: 99 },
+  "5": { place: "South India", zone: "South Zone", days: "4–6 days", fee: 99 },
+  "6": { place: "South India", zone: "South Zone", days: "4–6 days", fee: 99 },
+  "7": { place: "East / North-East India", zone: "East Zone", days: "5–7 days", fee: 99 },
+  "8": { place: "Bihar / Jharkhand", zone: "East Zone", days: "4–6 days", fee: 99 },
+  "9": { place: "Special Postal Zone", zone: "Special Zone", days: "5–7 days", fee: 99 },
 };
 
 const toNonNegInt = (val, fallback = 0) => {
@@ -162,6 +118,69 @@ const getItemMrp = (item) => {
   const price = getItemPrice(item);
   const mrp = Number(item?.mrp ?? item?.originalPrice ?? price) || price;
   return mrp > price ? mrp : price;
+};
+
+const isPrepaidPaymentOption = (option) => {
+  if (!option) return false;
+  if (option.isCod) return false;
+  if (option.isOnlineRazorpay) return true;
+  const id = String(option.id || option || "").toLowerCase();
+  return (
+    id.includes("upi") ||
+    id.includes("card") ||
+    id.includes("net banking") ||
+    id.includes("netbanking") ||
+    id.includes("razorpay") ||
+    id.includes("prepaid")
+  );
+};
+
+const resolvePrepaidConfig = (line, catalogList = []) => {
+  const pid = String(line?._itemId || line?.productId || line?._id || "").trim();
+  const matchedCatalog = Array.isArray(catalogList)
+    ? catalogList.find((p) => String(p?._id || p?.id || "") === pid)
+    : null;
+
+  const raw =
+    line?.prepaidDiscount && typeof line.prepaidDiscount === "object"
+      ? line.prepaidDiscount
+      : matchedCatalog?.prepaidDiscount &&
+        typeof matchedCatalog.prepaidDiscount === "object"
+      ? matchedCatalog.prepaidDiscount
+      : null;
+
+  if (!raw || !raw.enabled) return null;
+
+  const discountType = raw.discountType === "percent" ? "percent" : "flat";
+  const rawVal = Math.max(0, Number(raw.discountValue) || 0);
+  const discountValue =
+    discountType === "percent" ? Math.min(100, rawVal) : rawVal;
+
+  if (discountValue <= 0) return null;
+
+  return {
+    enabled: true,
+    discountType,
+    discountValue,
+    minOrderValue: Math.max(0, Number(raw.minOrderValue) || 0),
+    maxDiscount: Math.max(0, Number(raw.maxDiscount) || 0),
+  };
+};
+
+const computeLinePrepaidDiscount = (cfg, lineSubtotal) => {
+  if (!cfg || !cfg.enabled || lineSubtotal <= 0) return 0;
+  if (cfg.minOrderValue > 0 && lineSubtotal < cfg.minOrderValue) return 0;
+
+  let discount =
+    cfg.discountType === "percent"
+      ? (lineSubtotal * cfg.discountValue) / 100
+      : cfg.discountValue;
+
+  if (cfg.maxDiscount > 0) {
+    discount = Math.min(discount, cfg.maxDiscount);
+  }
+
+  return Math.max(0, Math.min(lineSubtotal, Math.round(discount)));
 };
 
 const isPcOrLaptopItem = (item) => {
@@ -377,68 +396,23 @@ const getAllIndiaDeliveryEstimate = (rawPincode = "", subtotal = 0) => {
   };
 
   if (pin.startsWith("380")) {
-    matched = {
-      place: "Ahmedabad",
-      zone: "Ahmedabad Zone",
-      days: "Same-day / 1–2 days",
-      fee: 49,
-    };
+    matched = { place: "Ahmedabad", zone: "Ahmedabad Zone", days: "Same-day / 1–2 days", fee: 49 };
   } else if (pin.startsWith("387")) {
-    matched = {
-      place: "Kheda",
-      zone: "Kheda / Gujarat",
-      days: "1–2 days",
-      fee: 59,
-    };
+    matched = { place: "Kheda", zone: "Kheda / Gujarat", days: "1–2 days", fee: 59 };
   } else if (/^(36|37|38|39)/.test(pin)) {
-    matched = {
-      place: "Gujarat",
-      zone: "Gujarat Zone",
-      days: "2–3 days",
-      fee: 69,
-    };
+    matched = { place: "Gujarat", zone: "Gujarat Zone", days: "2–3 days", fee: 69 };
   } else if (pin.startsWith("110")) {
-    matched = {
-      place: "New Delhi",
-      zone: "Delhi NCR",
-      days: "3–5 days",
-      fee: 79,
-    };
+    matched = { place: "New Delhi", zone: "Delhi NCR", days: "3–5 days", fee: 79 };
   } else if (pin.startsWith("400")) {
-    matched = {
-      place: "Mumbai",
-      zone: "Maharashtra",
-      days: "3–5 days",
-      fee: 79,
-    };
+    matched = { place: "Mumbai", zone: "Maharashtra", days: "3–5 days", fee: 79 };
   } else if (pin.startsWith("560")) {
-    matched = {
-      place: "Bengaluru",
-      zone: "Karnataka",
-      days: "3–5 days",
-      fee: 79,
-    };
+    matched = { place: "Bengaluru", zone: "Karnataka", days: "3–5 days", fee: 79 };
   } else if (pin.startsWith("500")) {
-    matched = {
-      place: "Hyderabad",
-      zone: "Telangana",
-      days: "3–5 days",
-      fee: 79,
-    };
+    matched = { place: "Hyderabad", zone: "Telangana", days: "3–5 days", fee: 79 };
   } else if (pin.startsWith("600")) {
-    matched = {
-      place: "Chennai",
-      zone: "Tamil Nadu",
-      days: "3–5 days",
-      fee: 79,
-    };
+    matched = { place: "Chennai", zone: "Tamil Nadu", days: "3–5 days", fee: 79 };
   } else if (pin.startsWith("700")) {
-    matched = {
-      place: "Kolkata",
-      zone: "West Bengal",
-      days: "4–5 days",
-      fee: 79,
-    };
+    matched = { place: "Kolkata", zone: "West Bengal", days: "4–5 days", fee: 79 };
   } else if (REGION_BY_FIRST_DIGIT[pin[0]]) {
     matched = REGION_BY_FIRST_DIGIT[pin[0]];
   }
@@ -491,11 +465,9 @@ const loadRazorpayCheckoutScript = () =>
       `script[src="${RAZORPAY_SCRIPT_SRC}"]`
     );
     if (existing) {
-      existing.addEventListener(
-        "load",
-        () => resolve(Boolean(window.Razorpay)),
-        { once: true }
-      );
+      existing.addEventListener("load", () => resolve(Boolean(window.Razorpay)), {
+        once: true,
+      });
       existing.addEventListener("error", () => resolve(false), { once: true });
       return;
     }
@@ -543,6 +515,8 @@ const Cart = ({
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [showPrepaidPromptModal, setShowPrepaidPromptModal] = useState(false);
+  const [pendingCodSubmit, setPendingCodSubmit] = useState(false);
 
   const effectiveUser = isUserLoggedIn(user) ? user : sessionUser;
   const loggedIn = isUserLoggedIn(effectiveUser);
@@ -616,13 +590,13 @@ const Cart = ({
   }, []);
 
   useEffect(() => {
-    if (!showLoginModal) return;
+    if (!showLoginModal && !showPrepaidPromptModal) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [showLoginModal]);
+  }, [showLoginModal, showPrepaidPromptModal]);
 
   const selectedBranchObj =
     PICKUP_BRANCHES.find((b) => b.id === pickupBranch) || PICKUP_BRANCHES[0];
@@ -648,6 +622,16 @@ const Cart = ({
           item?.productId || item?._id || item?.id || lineKey
         ).trim();
         const actionId = item?.lineKey || item?._id || item?.productId || lineKey;
+        const lineTotal = unitPrice * qty;
+        const prepaidCfg = resolvePrepaidConfig(
+          { ...item, _itemId: itemId },
+          catalogProducts
+        );
+        const prepaidLineDiscount = computeLinePrepaidDiscount(
+          prepaidCfg,
+          lineTotal
+        );
+
         return {
           ...item,
           _lineKey: lineKey,
@@ -662,8 +646,10 @@ const Cart = ({
           _qty: qty,
           _unitPrice: unitPrice,
           _unitMrp: unitMrp,
-          _lineTotal: unitPrice * qty,
+          _lineTotal: lineTotal,
           _lineMrpTotal: unitMrp * qty,
+          _prepaidCfg: prepaidCfg,
+          _prepaidLineDiscount: prepaidLineDiscount,
         };
       }),
     [cart, catalogProducts]
@@ -736,6 +722,55 @@ const Cart = ({
 
   const safeCouponDiscount = Math.max(0, Math.min(subtotal, couponDiscount));
 
+  const selectedPaymentMeta =
+    PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod) ||
+    PAYMENT_OPTIONS[0];
+
+  const isPrepaidSelected = isPrepaidPaymentOption(selectedPaymentMeta);
+
+  const potentialPrepaidDiscount = useMemo(
+    () =>
+      cartLines.reduce((sum, line) => sum + (line._prepaidLineDiscount || 0), 0),
+    [cartLines]
+  );
+
+  const prepaidEligibleLines = useMemo(
+    () => cartLines.filter((line) => (line._prepaidLineDiscount || 0) > 0),
+    [cartLines]
+  );
+
+  // Strict rule: COD / Pickup => ₹0 prepaid discount; UPI / Card / NetBanking => item-level prepaid discount
+  const activePrepaidDiscount = useMemo(() => {
+    if (!isPrepaidSelected) return 0;
+    const afterCoupon = Math.max(0, subtotal - safeCouponDiscount);
+    return Math.min(afterCoupon, potentialPrepaidDiscount);
+  }, [isPrepaidSelected, subtotal, safeCouponDiscount, potentialPrepaidDiscount]);
+
+  const headlineLoopItems = useMemo(() => {
+    const msgs = [];
+    if (potentialPrepaidDiscount > 0) {
+      msgs.push(
+        `Prepaid Offer: Save up to ₹${potentialPrepaidDiscount.toLocaleString(
+          "en-IN"
+        )} on UPI / Card / NetBanking`
+      );
+    }
+    if (prepaidEligibleLines.length > 0) {
+      const names = prepaidEligibleLines
+        .slice(0, 2)
+        .map((l) => l.title || l.name)
+        .filter(Boolean)
+        .join(", ");
+      msgs.push(`Selective Prepaid Discount active on ${names}`);
+    }
+    msgs.push("COD orders do not get Prepaid Discount");
+    msgs.push(`COD allowed only up to ₹${COD_MAX_ITEM_PRICE} per item`);
+    msgs.push(
+      `Free All-India Delivery on orders ₹${FREE_DELIVERY_THRESHOLD}+`
+    );
+    return msgs;
+  }, [potentialPrepaidDiscount, prepaidEligibleLines]);
+
   // Distribute coupon discount proportionally to compute effective per-unit COD eligibility
   const codEvaluationLines = useMemo(() => {
     if (subtotal <= 0 || safeCouponDiscount <= 0) {
@@ -800,19 +835,18 @@ const Cart = ({
 
   const deliveryEstimate = getAllIndiaDeliveryEstimate(pincode, subtotal);
   const itemDiscount = Math.max(0, mrpTotal - subtotal);
-  const totalSavings = itemDiscount + safeCouponDiscount;
+  const totalSavings = itemDiscount + safeCouponDiscount + activePrepaidDiscount;
   const remainingFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD - subtotal);
   const deliveryProgress = Math.min(
     100,
     Math.round((subtotal / FREE_DELIVERY_THRESHOLD) * 100)
   );
   const deliveryFee = fulfillmentMode === "pickup" ? 0 : deliveryEstimate.fee;
-  const discountedSubtotal = Math.max(0, subtotal - safeCouponDiscount);
+  const discountedSubtotal = Math.max(
+    0,
+    subtotal - safeCouponDiscount - activePrepaidDiscount
+  );
   const grandTotal = Math.max(0, discountedSubtotal + deliveryFee);
-
-  const selectedPaymentMeta =
-    PAYMENT_OPTIONS.find((opt) => opt.id === paymentMethod) ||
-    PAYMENT_OPTIONS[0];
 
   const quickAddons = useMemo(
     () =>
@@ -1086,6 +1120,7 @@ const Cart = ({
         fulfillmentMode,
         couponCode: baseOrderPayload.couponCode || "",
         couponDiscount: String(baseOrderPayload.couponDiscount || 0),
+        prepaidDiscount: String(baseOrderPayload.prepaidDiscount || 0),
       },
       theme: {
         color: "#f97316",
@@ -1147,6 +1182,101 @@ const Cart = ({
     rzpInstance.open();
   };
 
+  const executeCheckoutWithMethod = async (paymentMeta) => {
+    const isPrepaid = isPrepaidPaymentOption(paymentMeta);
+    const appliedPrepaidDiscount = isPrepaid
+      ? Math.min(
+          Math.max(0, subtotal - safeCouponDiscount),
+          potentialPrepaidDiscount
+        )
+      : 0;
+    const nextDiscountedSubtotal = Math.max(
+      0,
+      subtotal - safeCouponDiscount - appliedPrepaidDiscount
+    );
+    const nextGrandTotal = Math.max(0, nextDiscountedSubtotal + deliveryFee);
+    const nextTotalSavings =
+      itemDiscount + safeCouponDiscount + appliedPrepaidDiscount;
+    const activeCouponCode = safeCouponDiscount > 0 ? appliedCouponCode : "";
+
+    const baseOrderPayload = {
+      id: "ZD-" + Math.floor(100000 + Math.random() * 900000),
+      createdAt: new Date().toLocaleString("en-IN"),
+      items: cartLines.map((line) => ({
+        productId: line._itemId,
+        _id: line._itemId,
+        title: line.title || line.name || "Store Item",
+        brand: line.brand || "ZD Mobile",
+        color: line._colorValue || "",
+        variant: line._rawVariantValue || line._variantLabel || "",
+        image: line.image || "",
+        qty: line._qty,
+        price: line._unitPrice,
+        mrp: line._unitMrp,
+        lineTotal: line._lineTotal,
+        prepaidDiscount: isPrepaid ? line._prepaidLineDiscount || 0 : 0,
+      })),
+      totalItems,
+      fulfillmentMode,
+      pickupBranch: fulfillmentMode === "pickup" ? selectedBranchObj.id : "",
+      pickupBranchLabel:
+        fulfillmentMode === "pickup" ? selectedBranchObj.label : "",
+      pickupSlot: fulfillmentMode === "pickup" ? pickupSlot : "",
+      pincode:
+        fulfillmentMode === "delivery"
+          ? deliveryEstimate.pin
+          : String(pincode || DEFAULT_PINCODE)
+              .replace(/\D/g, "")
+              .slice(0, 6),
+      deliveryPlace:
+        fulfillmentMode === "delivery" ? deliveryEstimate.place : "",
+      deliveryZone: fulfillmentMode === "delivery" ? deliveryEstimate.zone : "",
+      estimatedDelivery:
+        fulfillmentMode === "delivery"
+          ? deliveryEstimate.daysLabel
+          : pickupSlot,
+      customerName: customerName.trim(),
+      customerPhone: customerPhone.trim(),
+      customerEmail: customerEmail.trim(),
+      address:
+        fulfillmentMode === "pickup"
+          ? `${selectedBranchObj.storeName} (${pickupSlot})`
+          : `${address.trim()} (${deliveryEstimate.place}) - ${deliveryEstimate.pin}`,
+      orderNote: orderNote.trim(),
+      paymentMethod: paymentMeta.id,
+      isPrepaidPayment: isPrepaid,
+      mrpTotal,
+      itemDiscount,
+      subtotal,
+      couponCode: activeCouponCode,
+      couponDiscount: safeCouponDiscount,
+      prepaidDiscount: appliedPrepaidDiscount,
+      discountedSubtotal: nextDiscountedSubtotal,
+      totalSavings: nextTotalSavings,
+      deliveryFee,
+      total: nextGrandTotal,
+      totalAmount: nextGrandTotal,
+      status: "Confirmed",
+    };
+
+    setSubmittingOrder(true);
+
+    if (paymentMeta.isOnlineRazorpay) {
+      await openRazorpayPaymentModal(baseOrderPayload);
+      return;
+    }
+
+    try {
+      const { data } = await api.post("/orders", baseOrderPayload);
+      const savedBackendOrder = data?.order || data?.data || null;
+      finalizeConfirmedOrder(savedBackendOrder, baseOrderPayload);
+    } catch (err) {
+      await handleCheckoutError(err);
+    } finally {
+      setSubmittingOrder(false);
+    }
+  };
+
   const handleCheckout = async (e) => {
     e.preventDefault();
     setErrorMsg("");
@@ -1189,81 +1319,17 @@ const Cart = ({
       return;
     }
 
-    const activeCouponCode = safeCouponDiscount > 0 ? appliedCouponCode : "";
-
-    const baseOrderPayload = {
-      id: "ZD-" + Math.floor(100000 + Math.random() * 900000),
-      createdAt: new Date().toLocaleString("en-IN"),
-      items: cartLines.map((line) => ({
-        productId: line._itemId,
-        _id: line._itemId,
-        title: line.title || line.name || "Store Item",
-        brand: line.brand || "ZD Mobile",
-        color: line._colorValue || "",
-        variant: line._rawVariantValue || line._variantLabel || "",
-        image: line.image || "",
-        qty: line._qty,
-        price: line._unitPrice,
-        mrp: line._unitMrp,
-        lineTotal: line._lineTotal,
-      })),
-      totalItems,
-      fulfillmentMode,
-      pickupBranch: fulfillmentMode === "pickup" ? selectedBranchObj.id : "",
-      pickupBranchLabel:
-        fulfillmentMode === "pickup" ? selectedBranchObj.label : "",
-      pickupSlot: fulfillmentMode === "pickup" ? pickupSlot : "",
-      pincode:
-        fulfillmentMode === "delivery"
-          ? deliveryEstimate.pin
-          : String(pincode || DEFAULT_PINCODE)
-              .replace(/\D/g, "")
-              .slice(0, 6),
-      deliveryPlace:
-        fulfillmentMode === "delivery" ? deliveryEstimate.place : "",
-      deliveryZone: fulfillmentMode === "delivery" ? deliveryEstimate.zone : "",
-      estimatedDelivery:
-        fulfillmentMode === "delivery"
-          ? deliveryEstimate.daysLabel
-          : pickupSlot,
-      customerName: customerName.trim(),
-      customerPhone: customerPhone.trim(),
-      customerEmail: customerEmail.trim(),
-      address:
-        fulfillmentMode === "pickup"
-          ? `${selectedBranchObj.storeName} (${pickupSlot})`
-          : `${address.trim()} (${deliveryEstimate.place}) - ${deliveryEstimate.pin}`,
-      orderNote: orderNote.trim(),
-      paymentMethod,
-      mrpTotal,
-      itemDiscount,
-      subtotal,
-      couponCode: activeCouponCode,
-      couponDiscount: safeCouponDiscount,
-      discountedSubtotal,
-      totalSavings,
-      deliveryFee,
-      total: grandTotal,
-      totalAmount: grandTotal,
-      status: "Confirmed",
-    };
-
-    setSubmittingOrder(true);
-
-    if (selectedPaymentMeta.isOnlineRazorpay) {
-      await openRazorpayPaymentModal(baseOrderPayload);
+    if (
+      selectedPaymentMeta.isCod &&
+      potentialPrepaidDiscount > 0 &&
+      !pendingCodSubmit
+    ) {
+      setShowPrepaidPromptModal(true);
       return;
     }
 
-    try {
-      const { data } = await api.post("/orders", baseOrderPayload);
-      const savedBackendOrder = data?.order || data?.data || null;
-      finalizeConfirmedOrder(savedBackendOrder, baseOrderPayload);
-    } catch (err) {
-      await handleCheckoutError(err);
-    } finally {
-      setSubmittingOrder(false);
-    }
+    setPendingCodSubmit(false);
+    await executeCheckoutWithMethod(selectedPaymentMeta);
   };
 
   if (orderSuccess) {
@@ -1284,6 +1350,12 @@ const Cart = ({
               ₹{Number(orderSuccess.total).toLocaleString("en-IN")}
             </strong>
           </p>
+          {Number(orderSuccess.prepaidDiscount) > 0 && (
+            <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg py-1 px-3 inline-block">
+              Prepaid Discount Saved: ₹
+              {Number(orderSuccess.prepaidDiscount).toLocaleString("en-IN")}
+            </p>
+          )}
           {orderSuccess.fulfillmentMode === "delivery" &&
             orderSuccess.estimatedDelivery && (
               <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg py-1.5 px-3 inline-block">
@@ -1329,7 +1401,41 @@ const Cart = ({
 
   return (
     <div className="bg-gray-100 min-h-screen py-5 sm:py-7">
+      <style>{`
+        @keyframes zdHeadlineLoop {
+          0% { transform: translateX(0%); }
+          100% { transform: translateX(-50%); }
+        }
+        .zd-headline-track {
+          display: flex;
+          width: max-content;
+          animation: zdHeadlineLoop 26s linear infinite;
+        }
+        .zd-headline-loop:hover .zd-headline-track {
+          animation-play-state: paused;
+        }
+      `}</style>
+
       <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 space-y-4">
+        {/* Seamless Prepaid / COD Headline Loop Banner */}
+        <div className="zd-headline-loop bg-[#131921] text-white rounded-xl border border-slate-800 overflow-hidden py-2 px-3 shadow-xs">
+          <div className="zd-headline-track items-center gap-8 text-[11px] sm:text-xs font-bold">
+            {[0, 1].map((dupIdx) => (
+              <div key={dupIdx} className="flex items-center gap-8 shrink-0">
+                {headlineLoopItems.map((msg, i) => (
+                  <span
+                    key={`${dupIdx}-${i}`}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                    <span>{msg}</span>
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+
         <div className="bg-white rounded-xl border border-gray-200 p-4 space-y-3 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -1461,6 +1567,12 @@ const Cart = ({
                         {line._variantLabel && (
                           <span className="text-[11px] font-bold text-gray-700 bg-gray-100 border border-gray-200 px-2 py-0.5 rounded-md">
                             {line._variantLabel}
+                          </span>
+                        )}
+                        {line._prepaidLineDiscount > 0 && (
+                          <span className="text-[10px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+                            Prepaid -₹
+                            {line._prepaidLineDiscount.toLocaleString("en-IN")}
                           </span>
                         )}
                         {line._maxStock !== null && (
@@ -1794,6 +1906,23 @@ const Cart = ({
                   </div>
                 )}
 
+                {potentialPrepaidDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-semibold">
+                    <span>
+                      {isPrepaidSelected
+                        ? "Prepaid Discount (UPI/Card/NetBanking)"
+                        : "Prepaid Discount (COD: ₹0)"}
+                    </span>
+                    <span className="tabular-nums">
+                      {isPrepaidSelected
+                        ? `-₹${activePrepaidDiscount.toLocaleString("en-IN")}`
+                        : `₹0 (Save ₹${potentialPrepaidDiscount.toLocaleString(
+                            "en-IN"
+                          )} online)`}
+                    </span>
+                  </div>
+                )}
+
                 <div className="flex justify-between text-gray-600">
                   <span>
                     {fulfillmentMode === "pickup"
@@ -2080,6 +2209,35 @@ const Cart = ({
               </span>
             </div>
 
+            {potentialPrepaidDiscount > 0 && (
+              <div
+                className={`rounded-xl border p-3 text-xs flex items-center justify-between gap-2 ${
+                  isPrepaidSelected
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                    : "bg-amber-50 border-amber-200 text-amber-900"
+                }`}
+              >
+                <span className="font-bold">
+                  {isPrepaidSelected
+                    ? `Prepaid Discount Applied: -₹${activePrepaidDiscount.toLocaleString(
+                        "en-IN"
+                      )}`
+                    : `COD selected: Prepaid discount ₹0. Switch to UPI/Card/NetBanking to save ₹${potentialPrepaidDiscount.toLocaleString(
+                        "en-IN"
+                      )}.`}
+                </span>
+                {!isPrepaidSelected && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod(PAYMENT_OPTIONS[0].id)}
+                    className="shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold px-2.5 py-1 rounded-lg cursor-pointer"
+                  >
+                    Switch to UPI
+                  </button>
+                )}
+              </div>
+            )}
+
             {!isCodEligible && (
               <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs space-y-1">
                 <p className="font-extrabold">
@@ -2193,6 +2351,78 @@ const Cart = ({
           </form>
         )}
       </div>
+
+      {/* COD-to-Prepaid Offer Popup */}
+      {showPrepaidPromptModal && (
+        <div
+          onClick={() => setShowPrepaidPromptModal(false)}
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-sm rounded-2xl border border-emerald-200 shadow-2xl p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <BadgePercent className="w-4 h-4" />
+                </span>
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-gray-900">
+                    Save ₹{potentialPrepaidDiscount.toLocaleString("en-IN")} with
+                    Prepaid
+                  </h3>
+                  <p className="text-[11px] text-gray-500">
+                    COD orders do not include Prepaid Discount
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPrepaidPromptModal(false)}
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 cursor-pointer"
+                aria-label="Close prepaid offer modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-gray-600 leading-relaxed">
+              Switch to <strong>UPI / Card / Net Banking</strong> to get{" "}
+              <strong className="text-emerald-700">
+                ₹{potentialPrepaidDiscount.toLocaleString("en-IN")} off
+              </strong>
+              , or continue with Cash on Delivery at ₹0 prepaid discount.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPrepaidPromptModal(false);
+                  setPendingCodSubmit(true);
+                  executeCheckoutWithMethod(selectedPaymentMeta);
+                }}
+                className="px-3 py-2 rounded-lg border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 cursor-pointer"
+              >
+                Continue COD
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentMethod(PAYMENT_OPTIONS[0].id);
+                  setShowPrepaidPromptModal(false);
+                  setPendingCodSubmit(false);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-xs font-extrabold text-white cursor-pointer shadow-xs"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Switch to UPI</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showLoginModal && (
         <div
