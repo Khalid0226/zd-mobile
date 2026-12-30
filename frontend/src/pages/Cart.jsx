@@ -92,8 +92,6 @@ const CHECKOUT_STEPS = [
   { step: 3, label: "Payment" },
 ];
 
-const FREE_DELIVERY_THRESHOLD = 999;
-
 const REGION_BY_FIRST_DIGIT = {
   "1": { place: "North India", zone: "North Zone", days: "4–6 days", fee: 99 },
   "2": { place: "UP / North India", zone: "North Zone", days: "4–6 days", fee: 99 },
@@ -371,7 +369,7 @@ const computeCouponDiscount = (coupon, eligibleSubtotal) => {
   return Math.min(eligibleSubtotal, Math.round(value));
 };
 
-const getAllIndiaDeliveryEstimate = (rawPincode = "", subtotal = 0) => {
+const getAllIndiaDeliveryEstimate = (rawPincode = "") => {
   const pin = String(rawPincode).replace(/\D/g, "").slice(0, 6);
   const isComplete = pin.length === 6 && !pin.startsWith("0");
 
@@ -383,7 +381,7 @@ const getAllIndiaDeliveryEstimate = (rawPincode = "", subtotal = 0) => {
       place: "",
       zone: "All India",
       daysLabel: "Enter a 6-digit pincode",
-      fee: subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : baseFee,
+      fee: baseFee,
       baseFee,
     };
   }
@@ -417,15 +415,13 @@ const getAllIndiaDeliveryEstimate = (rawPincode = "", subtotal = 0) => {
     matched = REGION_BY_FIRST_DIGIT[pin[0]];
   }
 
-  const fee = subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : matched.fee;
-
   return {
     pin,
     isComplete: true,
     place: matched.place,
     zone: matched.zone,
     daysLabel: matched.days,
-    fee,
+    fee: matched.fee,
     baseFee: matched.fee,
   };
 };
@@ -499,6 +495,7 @@ const Cart = ({
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [pincode, setPincode] = useState(DEFAULT_PINCODE);
+  const [landmark, setLandmark] = useState("");
   const [address, setAddress] = useState("");
   const [orderNote, setOrderNote] = useState("");
   const [paymentMethod, setPaymentMethod] = useState(PAYMENT_OPTIONS[0].id);
@@ -532,6 +529,7 @@ const Cart = ({
         .replace(/\D/g, "")
         .slice(0, 6);
     });
+    setLandmark((prev) => prev || effectiveUser.landmark || "");
     setAddress((prev) => {
       if (prev) return prev;
       return typeof effectiveUser.address === "string"
@@ -737,11 +735,18 @@ const Cart = ({
     [cartLines]
   );
 
+  // Prepaid discount only applies on Step 3 when a prepaid payment method is selected
   const activePrepaidDiscount = useMemo(() => {
-    if (!isPrepaidSelected) return 0;
+    if (activeStep !== 3 || !isPrepaidSelected) return 0;
     const afterCoupon = Math.max(0, subtotal - safeCouponDiscount);
     return Math.min(afterCoupon, potentialPrepaidDiscount);
-  }, [isPrepaidSelected, subtotal, safeCouponDiscount, potentialPrepaidDiscount]);
+  }, [
+    activeStep,
+    isPrepaidSelected,
+    subtotal,
+    safeCouponDiscount,
+    potentialPrepaidDiscount,
+  ]);
 
   const hasPrepaidOfferInCart =
     prepaidEligibleLines.length > 0 && potentialPrepaidDiscount > 0;
@@ -807,15 +812,12 @@ const Cart = ({
     onUpdateQty(line._actionId, line._qty + 1);
   };
 
-  const deliveryEstimate = getAllIndiaDeliveryEstimate(pincode, subtotal);
+  const deliveryEstimate = getAllIndiaDeliveryEstimate(pincode);
   const itemDiscount = Math.max(0, mrpTotal - subtotal);
   const totalSavings = itemDiscount + safeCouponDiscount + activePrepaidDiscount;
-  const remainingFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD - subtotal);
-  const deliveryProgress = Math.min(
-    100,
-    Math.round((subtotal / FREE_DELIVERY_THRESHOLD) * 100)
-  );
-  const deliveryFee = fulfillmentMode === "pickup" ? 0 : deliveryEstimate.fee;
+  // Always add pincode-based delivery charge in delivery mode
+  const deliveryFee =
+    fulfillmentMode === "pickup" ? 0 : deliveryEstimate.baseFee;
   const discountedSubtotal = Math.max(
     0,
     subtotal - safeCouponDiscount - activePrepaidDiscount
@@ -1172,6 +1174,16 @@ const Cart = ({
     const nextTotalSavings =
       itemDiscount + safeCouponDiscount + appliedPrepaidDiscount;
     const activeCouponCode = safeCouponDiscount > 0 ? appliedCouponCode : "";
+    const trimmedLandmark = landmark.trim();
+    const trimmedAddress = address.trim();
+
+    const formattedDeliveryAddress = [
+      trimmedAddress,
+      trimmedLandmark ? `Landmark: ${trimmedLandmark}` : "",
+      `(${deliveryEstimate.place}) - ${deliveryEstimate.pin}`,
+    ]
+      .filter(Boolean)
+      .join(", ");
 
     const baseOrderPayload = {
       id: "ZD-" + Math.floor(100000 + Math.random() * 900000),
@@ -1202,6 +1214,7 @@ const Cart = ({
           : String(pincode || DEFAULT_PINCODE)
               .replace(/\D/g, "")
               .slice(0, 6),
+      landmark: fulfillmentMode === "delivery" ? trimmedLandmark : "",
       deliveryPlace:
         fulfillmentMode === "delivery" ? deliveryEstimate.place : "",
       deliveryZone: fulfillmentMode === "delivery" ? deliveryEstimate.zone : "",
@@ -1215,7 +1228,7 @@ const Cart = ({
       address:
         fulfillmentMode === "pickup"
           ? `${selectedBranchObj.storeName} (${pickupSlot})`
-          : `${address.trim()} (${deliveryEstimate.place}) - ${deliveryEstimate.pin}`,
+          : formattedDeliveryAddress,
       orderNote: orderNote.trim(),
       paymentMethod: paymentMeta.id,
       isPrepaidPayment: isPrepaid,
@@ -1478,25 +1491,12 @@ const Cart = ({
           {fulfillmentMode === "delivery" && (
             <div className="space-y-1">
               <p className="text-xs font-semibold text-gray-700">
-                {remainingFreeDelivery > 0 ? (
-                  <>
-                    <span className="text-orange-600 font-bold">
-                      ₹{remainingFreeDelivery}
-                    </span>{" "}
-                    more for FREE All-India delivery
-                  </>
-                ) : (
-                  <span className="text-emerald-700 font-bold">
-                    FREE All-India Delivery unlocked!
-                  </span>
-                )}
+                All-India Delivery Charges:{" "}
+                <span className="text-orange-600 font-bold">
+                  ₹{deliveryEstimate.baseFee}
+                </span>{" "}
+                ({deliveryEstimate.place || "Default Zone"})
               </p>
-              <div className="w-full h-1.5 bg-orange-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-orange-500 transition-all"
-                  style={{ width: `${deliveryProgress}%` }}
-                />
-              </div>
             </div>
           )}
         </div>
@@ -1878,17 +1878,9 @@ const Cart = ({
 
                 {hasPrepaidOfferInCart && (
                   <div className="flex justify-between text-emerald-700 font-semibold">
-                    <span>
-                      {isPrepaidSelected
-                        ? "Prepaid Discount (UPI/Card/NetBanking)"
-                        : "Prepaid Discount (COD: ₹0)"}
-                    </span>
+                    <span>Prepaid Offer (at Step 3)</span>
                     <span className="tabular-nums">
-                      {isPrepaidSelected
-                        ? `-₹${activePrepaidDiscount.toLocaleString("en-IN")}`
-                        : `₹0 (Save ₹${potentialPrepaidDiscount.toLocaleString(
-                            "en-IN"
-                          )} online)`}
+                      Up to ₹{potentialPrepaidDiscount.toLocaleString("en-IN")} off
                     </span>
                   </div>
                 )}
@@ -1896,12 +1888,8 @@ const Cart = ({
                 {fulfillmentMode === "delivery" && (
                   <div className="flex justify-between text-gray-600">
                     <span>All-India Delivery Charges</span>
-                    <span
-                      className={`font-bold tabular-nums ${
-                        deliveryFee === 0 ? "text-emerald-700" : "text-gray-900"
-                      }`}
-                    >
-                      {deliveryFee === 0 ? "FREE" : `₹${deliveryFee}`}
+                    <span className="font-bold text-gray-900 tabular-nums">
+                      ₹{deliveryFee}
                     </span>
                   </div>
                 )}
@@ -2105,11 +2093,19 @@ const Cart = ({
                     </p>
                   </div>
 
+                  <input
+                    type="text"
+                    value={landmark}
+                    onChange={(e) => setLandmark(e.target.value)}
+                    placeholder="Landmark (Near Temple, School, Chowk - Optional)"
+                    className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-orange-500"
+                  />
+
                   <textarea
                     rows="2"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Full Delivery Address with House/Flat No., Landmark & City *"
+                    placeholder="Full Delivery Address with House/Flat No., Street & City *"
                     className="w-full px-3 py-2 text-xs sm:text-sm bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-orange-500"
                   />
                 </div>
@@ -2167,7 +2163,9 @@ const Cart = ({
                 <p className="font-bold text-gray-900 truncate">
                   {fulfillmentMode === "pickup"
                     ? `${selectedBranchObj.shortLabel} • ${pickupSlot}`
-                    : `${address || "Address pending"} (${pincode})`}
+                    : `${address || "Address pending"}${
+                        landmark ? ` • ${landmark}` : ""
+                      } (${pincode})`}
                 </p>
               </div>
               <span className="font-black text-orange-600 tabular-nums shrink-0 text-sm">
