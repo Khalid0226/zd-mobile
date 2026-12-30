@@ -10,6 +10,7 @@ import {
   Headphones,
   Watch,
   ShieldCheck,
+  Sparkles,
   ChevronDown,
   Package,
   LayoutGrid,
@@ -138,6 +139,7 @@ const Navbar = ({ cartCount = 0, user = null }) => {
     "Chargers & Cables",
     "Earbuds & Audio",
     "Smartwatches",
+    "Perfumes",
   ];
 
   const handleSearchSubmit = (e) => {
@@ -180,6 +182,13 @@ const Navbar = ({ cartCount = 0, user = null }) => {
     (activeCategory === "earbuds & audio" ||
       activeCategory.includes("earbud") ||
       activeCategory.includes("audio"));
+  const isPerfumesActive =
+    isShopPage &&
+    (activeCategory === "perfumes" ||
+      activeCategory.includes("perfume") ||
+      activeCategory.includes("fragrance") ||
+      activeCategory.includes("scent") ||
+      activeCategory.includes("attar"));
 
   const subNavLinks = [
     {
@@ -210,6 +219,12 @@ const Navbar = ({ cartCount = 0, user = null }) => {
       label: "Earbuds & Audio",
       to: "/shop?category=Earbuds & Audio",
       isActive: isAudioActive,
+      baseWeight: "",
+    },
+    {
+      label: "Perfumes",
+      to: "/shop?category=Perfumes",
+      isActive: isPerfumesActive,
       baseWeight: "",
     },
   ];
@@ -285,7 +300,7 @@ const Navbar = ({ cartCount = 0, user = null }) => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search iPhone, Samsung, Fast Chargers, Accessories..."
+                placeholder="Search iPhone, Samsung, Fast Chargers, Perfumes..."
                 className="flex-1 px-3 text-sm text-gray-900 outline-none"
               />
 
@@ -349,7 +364,7 @@ const Navbar = ({ cartCount = 0, user = null }) => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search mobiles, accessories, chargers..."
+              placeholder="Search mobiles, accessories, perfumes..."
               className="flex-1 px-3 text-sm text-gray-900 outline-none"
             />
             <button
@@ -492,6 +507,13 @@ const Navbar = ({ cartCount = 0, user = null }) => {
                     className="flex items-center gap-2 hover:text-orange-600"
                   >
                     <Watch className="w-4 h-4 text-orange-500" /> Smartwatches
+                  </Link>
+                  <Link
+                    to="/shop?category=Perfumes"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 hover:text-orange-600"
+                  >
+                    <Sparkles className="w-4 h-4 text-orange-500" /> Perfumes
                   </Link>
                 </div>
               </div>
