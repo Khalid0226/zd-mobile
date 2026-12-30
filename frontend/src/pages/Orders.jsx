@@ -356,6 +356,21 @@ const normalizeOrder = (raw, idx = 0) => {
     )
   );
 
+  const subtotal = Math.max(
+    0,
+    toSafeNumber(raw?.subtotal, computedTotal)
+  );
+  const couponDiscount = Math.max(0, toSafeNumber(raw?.couponDiscount, 0));
+  const prepaidDiscount = Math.max(0, toSafeNumber(raw?.prepaidDiscount, 0));
+  const discountedSubtotal = Math.max(
+    0,
+    toSafeNumber(
+      raw?.discountedSubtotal,
+      subtotal - couponDiscount - prepaidDiscount
+    )
+  );
+  const deliveryFee = Math.max(0, toSafeNumber(raw?.deliveryFee, 0));
+
   const rawStatus = String(raw?.status || "Confirmed").trim();
   const statusLower = rawStatus.toLowerCase();
   const normalizedStatus =
@@ -396,11 +411,18 @@ const normalizeOrder = (raw, idx = 0) => {
     id,
     dbId,
     fulfillmentMode: mode,
+    landmark: String(raw?.landmark || "").trim(),
+    pickupSlot: String(raw?.pickupSlot || "").trim(),
     items,
+    subtotal,
+    couponDiscount,
+    prepaidDiscount,
+    discountedSubtotal,
+    deliveryFee,
     total,
     status: normalizedStatus,
-    trackingNumber: getTrackingNumber(raw),
-    courierPartner: getCourierPartner(raw),
+    trackingNumber: mode === "pickup" ? "" : getTrackingNumber(raw),
+    courierPartner: mode === "pickup" ? "" : getCourierPartner(raw),
     cancelReason: raw?.cancelReason || raw?.cancellationReason || "",
     createdAt: formatDisplayDate(rawCreatedAt || raw?.updatedAt),
     stageTimestamps: {
@@ -760,18 +782,37 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
       0,
       toSafeNumber(invoiceOrder.couponDiscount, 0)
     );
+    const prepaidDiscount = Math.max(
+      0,
+      toSafeNumber(invoiceOrder.prepaidDiscount, 0)
+    );
     const itemsTotal = rows.reduce((sum, r) => sum + r.lineTotal, 0);
     const grandTotal = Math.max(
       0,
       toSafeNumber(
         invoiceOrder.total ?? invoiceOrder.totalAmount,
-        itemsTotal + deliveryFee - couponDiscount
+        itemsTotal + deliveryFee - couponDiscount - prepaidDiscount
       )
     );
     const totalQty = rows.reduce((sum, r) => sum + r.qty, 0);
     const invoiceDate = formatInvoiceDate(
       invoiceOrder.deliveredAt || invoiceOrder.createdAt
     );
+    const isPickup = invoiceOrder.fulfillmentMode === "pickup";
+    const addressLines = [
+      invoiceOrder.address ? String(invoiceOrder.address).trim() : "",
+      !isPickup && invoiceOrder.landmark
+        ? `Landmark: ${invoiceOrder.landmark}`
+        : "",
+      !isPickup &&
+      invoiceOrder.pincode &&
+      !String(invoiceOrder.address || "").includes(invoiceOrder.pincode)
+        ? `PIN: ${invoiceOrder.pincode}`
+        : "",
+      isPickup && invoiceOrder.pickupSlot
+        ? `Pickup Slot: ${invoiceOrder.pickupSlot}`
+        : "",
+    ].filter(Boolean);
 
     return {
       orderNum: invoiceOrder.id,
@@ -779,8 +820,10 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
       rows,
       deliveryFee,
       couponDiscount,
+      prepaidDiscount,
       grandTotal,
       totalQty,
+      addressLines,
     };
   }, [invoiceOrder]);
 
@@ -1315,13 +1358,28 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
 
                       <div className="flex items-start gap-2">
                         <MapPin className="w-4 h-4 text-orange-600 shrink-0 mt-0.5" />
-                        <span>
-                          {order.address}
-                          {order.pincode &&
-                          !String(order.address || "").includes(order.pincode)
-                            ? ` (PIN: ${order.pincode})`
-                            : ""}
-                        </span>
+                        <div className="space-y-0.5">
+                          <span>
+                            {order.address}
+                            {order.fulfillmentMode === "delivery" &&
+                            order.pincode &&
+                            !String(order.address || "").includes(order.pincode)
+                              ? ` (PIN: ${order.pincode})`
+                              : ""}
+                          </span>
+                          {order.fulfillmentMode === "delivery" &&
+                            order.landmark && (
+                              <p className="text-[11px] text-gray-600">
+                                <strong>Landmark:</strong> {order.landmark}
+                              </p>
+                            )}
+                          {order.fulfillmentMode === "pickup" &&
+                            order.pickupSlot && (
+                              <p className="text-[11px] text-gray-600">
+                                <strong>Slot:</strong> {order.pickupSlot}
+                              </p>
+                            )}
+                        </div>
                       </div>
 
                       {(order.trackingNumber || order.courierPartner) &&
@@ -1370,6 +1428,29 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                           {toSafeNumber(order.couponDiscount, 0).toLocaleString(
                             "en-IN"
                           )}
+                        </div>
+                      )}
+
+                      {toSafeNumber(order.prepaidDiscount, 0) > 0 && (
+                        <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                          Prepaid Discount: ₹
+                          {toSafeNumber(order.prepaidDiscount, 0).toLocaleString(
+                            "en-IN"
+                          )}
+                        </div>
+                      )}
+
+                      {(toSafeNumber(order.couponDiscount, 0) > 0 ||
+                        toSafeNumber(order.prepaidDiscount, 0) > 0) && (
+                        <div className="text-[11px] font-semibold text-gray-700 bg-white border border-orange-100 rounded-lg px-2.5 py-1.5 flex items-center justify-between">
+                          <span>Discounted Subtotal</span>
+                          <strong className="tabular-nums text-gray-900">
+                            ₹
+                            {toSafeNumber(
+                              order.discountedSubtotal,
+                              0
+                            ).toLocaleString("en-IN")}
+                          </strong>
                         </div>
                       )}
 
@@ -1558,11 +1639,11 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                           {String(invoiceOrder.customerName || "-").toUpperCase()}
                         </div>
                         <div>{invoiceOrder.customerPhone || ""}</div>
-                        {invoiceOrder.address && (
-                          <div className="text-[11px]">
-                            {invoiceOrder.address}
+                        {invoiceMeta.addressLines.map((ln) => (
+                          <div key={ln} className="text-[11px]">
+                            {ln}
                           </div>
-                        )}
+                        ))}
                         <div>
                           State Name : {SELLER_INFO.state}, Code :{" "}
                           {SELLER_INFO.stateCode}
@@ -1579,11 +1660,11 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                           {String(invoiceOrder.customerName || "-").toUpperCase()}
                         </div>
                         <div>{invoiceOrder.customerPhone || ""}</div>
-                        {invoiceOrder.address && (
-                          <div className="text-[11px]">
-                            {invoiceOrder.address}
+                        {invoiceMeta.addressLines.map((ln) => (
+                          <div key={ln} className="text-[11px]">
+                            {ln}
                           </div>
-                        )}
+                        ))}
                         <div>
                           State Name : {SELLER_INFO.state}, Code :{" "}
                           {SELLER_INFO.stateCode}
@@ -1695,6 +1776,23 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                           <td className="border border-black p-1.5" />
                           <td className="border border-black p-1.5 text-right font-bold">
                             -{fmtAmount(invoiceMeta.couponDiscount)}
+                          </td>
+                        </tr>
+                      )}
+
+                      {invoiceMeta.prepaidDiscount > 0 && (
+                        <tr>
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5 font-bold">
+                            Less: Prepaid Discount
+                          </td>
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5" />
+                          <td className="border border-black p-1.5 text-right font-bold">
+                            -{fmtAmount(invoiceMeta.prepaidDiscount)}
                           </td>
                         </tr>
                       )}

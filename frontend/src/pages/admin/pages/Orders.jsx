@@ -80,7 +80,9 @@ const isPickupOrder = (ord) => {
     return false;
   }
   return Boolean(
-    String(ord?.pickupBranch || ord?.pickupBranchLabel || ord?.pickupSlot || "").trim()
+    String(
+      ord?.pickupBranch || ord?.pickupBranchLabel || ord?.pickupSlot || ""
+    ).trim()
   );
 };
 
@@ -157,7 +159,13 @@ const getCustomerInfo = (ord, idx) => {
   ).trim();
 
   const fullAddress =
-    [address, landmark, city, state, pincode]
+    [
+      address,
+      !pickupOrder ? landmark : "",
+      city,
+      state,
+      !pickupOrder ? pincode : "",
+    ]
       .filter((part, i, arr) => part && arr.indexOf(part) === i)
       .join(", ") || "Store Pickup / Counter";
 
@@ -177,20 +185,24 @@ const getCustomerInfo = (ord, idx) => {
     }
   };
 
-  pushField("Fulfillment Mode", pickupOrder ? "Store Pickup" : ord?.fulfillmentMode);
+  pushField(
+    "Fulfillment Mode",
+    pickupOrder ? "Store Pickup" : ord?.fulfillmentMode
+  );
   pushField("Pickup Branch", ord?.pickupBranchLabel || ord?.pickupBranch);
   if (!pickupOrder) {
     pushField("Tracking Number", getTrackingNumber(ord));
     pushField("Courier Partner", getCourierPartner(ord));
+    pushField("Landmark", landmark);
+    pushField("Pincode", pincode);
   }
-  pushField("Landmark", landmark);
   pushField("City / Zone", city || ord?.deliveryZone);
   pushField("State", state);
-  pushField("Pincode", pincode);
   pushField("Estimated Delivery / Slot", ord?.estimatedDelivery || slot);
   pushField("Alternate Phone", altPhone);
   pushField("Payment Status", ord?.paymentStatus || cust.paymentStatus);
   pushField("Coupon Code", ord?.couponCode);
+  pushField("Invoice Email", ord?.invoiceEmailSentAt ? "Sent" : ord?.invoiceEmail);
   pushField("GST / Invoice", ord?.gstNumber || cust.gstNumber);
 
   const knownKeys = new Set([
@@ -233,6 +245,8 @@ const getCustomerInfo = (ord, idx) => {
     "shippedAt",
     "deliveredAt",
     "invoiceSentAt",
+    "invoiceEmailSentAt",
+    "invoiceEmail",
     "trackingNumber",
     "trackingNo",
     "awbNumber",
@@ -244,6 +258,8 @@ const getCustomerInfo = (ord, idx) => {
     "total",
     "amount",
     "subtotal",
+    "discountedSubtotal",
+    "prepaidDiscount",
     "mrpTotal",
     "itemDiscount",
     "couponCode",
@@ -528,12 +544,7 @@ const Orders = () => {
     });
   };
 
-  const handleShippedUnitFieldChange = (
-    itemIdx,
-    unitIdx,
-    field,
-    value
-  ) => {
+  const handleShippedUnitFieldChange = (itemIdx, unitIdx, field, value) => {
     setShippedItemsDraft((prev) =>
       prev.map((item, i) => {
         if (i !== itemIdx) return item;
@@ -550,6 +561,7 @@ const Orders = () => {
 
     const { orderId, newStatus, isPickup } = pendingStatusChange;
     const isShippedUpdate = newStatus === SHIPPED_STATUS;
+    const isDeliveredUpdate = newStatus === "Delivered";
     const requiresTracking = !isPickup && newStatus === OUT_FOR_DELIVERY_STATUS;
     const cleanTracking = requiresTracking ? trackingInput.trim() : "";
     const cleanCourier = requiresTracking ? courierInput.trim() : "";
@@ -601,7 +613,9 @@ const Orders = () => {
                 const draftMatch =
                   sanitizedShippedItems[i] ||
                   sanitizedShippedItems.find(
-                    (s) => s.productId && s.productId === String(rawIt?.productId || "")
+                    (s) =>
+                      s.productId &&
+                      s.productId === String(rawIt?.productId || "")
                   );
                 return {
                   ...rawIt,
@@ -689,11 +703,15 @@ const Orders = () => {
 
       setOrders(updatedOrders);
       saveStoredOrders(updatedOrders);
+
+      const invoiceEmailStatus = data?.invoiceEmail || data?.emailStatus || "";
       notify(
         requiresTracking
           ? `Order #${orderId} "Out for Delivery" (Tracking: ${cleanTracking}) update ho gaya.`
           : isShippedUpdate
           ? `Order #${orderId} "Shipped" aur IMEI/Serial details DB mein save ho gayi.`
+          : isDeliveredUpdate && invoiceEmailStatus
+          ? `Order #${orderId} "Delivered" — Invoice email: ${invoiceEmailStatus}`
           : `Order #${orderId} status "${newStatus}" DB mein update ho gaya.`
       );
     } catch (err) {
@@ -723,6 +741,28 @@ const Orders = () => {
       const customer = getCustomerInfo(ord, idx);
       const items = getOrderItems(ord);
       const total = getOrderTotal(ord, items);
+      const computedSubtotal = items.reduce(
+        (sum, it) => sum + it.lineTotal,
+        0
+      );
+      const subtotal = Math.max(
+        0,
+        toSafeNumber(ord?.subtotal, computedSubtotal)
+      );
+      const couponDiscount = Math.max(0, toSafeNumber(ord?.couponDiscount, 0));
+      const prepaidDiscount = Math.max(
+        0,
+        toSafeNumber(ord?.prepaidDiscount, 0)
+      );
+      const discountedSubtotal = Math.max(
+        0,
+        toSafeNumber(
+          ord?.discountedSubtotal,
+          subtotal - couponDiscount - prepaidDiscount
+        )
+      );
+      const deliveryFee = Math.max(0, toSafeNumber(ord?.deliveryFee, 0));
+      const paymentStatus = String(ord?.paymentStatus || "Pending").trim();
       const status = ord?.status || "Confirmed";
       const trackingNumber = getTrackingNumber(ord);
       const courierPartner = getCourierPartner(ord);
@@ -749,6 +789,12 @@ const Orders = () => {
         isPickup: pickupOrder,
         customer,
         items,
+        subtotal,
+        couponDiscount,
+        prepaidDiscount,
+        discountedSubtotal,
+        deliveryFee,
+        paymentStatus,
         total,
         status,
         trackingNumber,
@@ -1009,6 +1055,7 @@ const Orders = () => {
                 customer,
                 items,
                 total,
+                paymentStatus,
                 status,
                 trackingNumber,
                 courierPartner,
@@ -1050,6 +1097,9 @@ const Orders = () => {
                             )}`}
                           >
                             {status}
+                          </span>
+                          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                            {paymentStatus}
                           </span>
                           {pickupOrder ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
@@ -1156,6 +1206,12 @@ const Orders = () => {
                               ({cancelledAt})
                             </span>
                           )}
+                          {String(paymentStatus).toLowerCase() === "paid" && (
+                            <span className="block text-[11px] font-bold text-amber-800 mt-0.5">
+                              Online paid order — refund verification / initiation
+                              check karein.
+                            </span>
+                          )}
                         </div>
                       </div>
                     )}
@@ -1167,8 +1223,7 @@ const Orders = () => {
                         );
                         const filledUnits = Array.isArray(item.units)
                           ? item.units.filter(
-                              (u) =>
-                                u?.imei1 || u?.imei2 || u?.serialNumber
+                              (u) => u?.imei1 || u?.imei2 || u?.serialNumber
                             )
                           : [];
 
@@ -1269,7 +1324,7 @@ const Orders = () => {
                           </p>
                           <p className="font-bold text-gray-800 mt-1 inline-flex items-center gap-1.5">
                             <CreditCard className="w-3.5 h-3.5 text-orange-600" />
-                            {paymentMethod}
+                            {paymentMethod} ({paymentStatus})
                           </p>
                           {!pickupOrder && trackingNumber && (
                             <p className="text-[11px] font-bold text-orange-700 mt-1.5">
@@ -1436,7 +1491,9 @@ const Orders = () => {
                   </p>
                   <p className="font-bold text-gray-900 flex items-center gap-1.5">
                     <CreditCard className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>{activeOrder.paymentMethod}</span>
+                    <span>
+                      {activeOrder.paymentMethod} ({activeOrder.paymentStatus})
+                    </span>
                   </p>
                   <p className="text-gray-600">
                     Line Items:{" "}
@@ -1591,18 +1648,59 @@ const Orders = () => {
                 </div>
               )}
 
-              <div className="rounded-xl bg-gray-50 border border-gray-200 p-4 flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-bold text-gray-500">
-                    Grand Total Amount
-                  </p>
-                  <p className="text-[11px] text-gray-400">
-                    ZD Mobile &amp; Accessories, Gomtipur, Ahmedabad
+              <div className="rounded-xl bg-gray-50 border border-gray-200 p-4 space-y-2 text-xs">
+                <div className="flex items-center justify-between text-gray-600">
+                  <span>Subtotal</span>
+                  <strong className="tabular-nums text-gray-900">
+                    ₹{activeOrder.subtotal.toLocaleString("en-IN")}
+                  </strong>
+                </div>
+                {activeOrder.couponDiscount > 0 && (
+                  <div className="flex items-center justify-between text-emerald-700">
+                    <span>Coupon Discount</span>
+                    <strong className="tabular-nums">
+                      -₹{activeOrder.couponDiscount.toLocaleString("en-IN")}
+                    </strong>
+                  </div>
+                )}
+                {activeOrder.prepaidDiscount > 0 && (
+                  <div className="flex items-center justify-between text-emerald-700">
+                    <span>Prepaid Discount</span>
+                    <strong className="tabular-nums">
+                      -₹{activeOrder.prepaidDiscount.toLocaleString("en-IN")}
+                    </strong>
+                  </div>
+                )}
+                {(activeOrder.couponDiscount > 0 ||
+                  activeOrder.prepaidDiscount > 0) && (
+                  <div className="flex items-center justify-between text-gray-700">
+                    <span>Discounted Subtotal</span>
+                    <strong className="tabular-nums text-gray-900">
+                      ₹{activeOrder.discountedSubtotal.toLocaleString("en-IN")}
+                    </strong>
+                  </div>
+                )}
+                {activeOrder.deliveryFee > 0 && (
+                  <div className="flex items-center justify-between text-gray-600">
+                    <span>Delivery Fee</span>
+                    <strong className="tabular-nums text-gray-900">
+                      ₹{activeOrder.deliveryFee.toLocaleString("en-IN")}
+                    </strong>
+                  </div>
+                )}
+                <div className="pt-2 border-t border-gray-200 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-gray-700">
+                      Grand Total Amount
+                    </p>
+                    <p className="text-[11px] text-gray-400">
+                      ZD Mobile &amp; Accessories, Gomtipur, Ahmedabad
+                    </p>
+                  </div>
+                  <p className="text-xl sm:text-2xl font-black text-gray-900 tabular-nums">
+                    ₹{activeOrder.total.toLocaleString("en-IN")}
                   </p>
                 </div>
-                <p className="text-xl sm:text-2xl font-black text-gray-900 tabular-nums">
-                  ₹{activeOrder.total.toLocaleString("en-IN")}
-                </p>
               </div>
             </div>
 
