@@ -63,6 +63,13 @@ const formatSpecLabel = (key) =>
     .replace(/[_-]+/g, " ")
     .replace(/^\w/, (c) => c.toUpperCase());
 
+const isPlaceholderValue = (val = "") => {
+  const clean = String(val || "")
+    .trim()
+    .toLowerCase();
+  return !clean || clean === "standard" || clean === "n/a" || clean === "none";
+};
+
 const getColorSwatch = (label = "", customHex = "") => {
   const cleanHex = String(customHex || "").trim();
   if (cleanHex) return cleanHex;
@@ -457,13 +464,23 @@ const getDetailRows = (
   if (!product) return [];
 
   const rows = [];
-  const pushRow = (label, value) => {
-    if (value === undefined || value === null || String(value).trim() === "") {
-      return;
-    }
-    if (!rows.some((r) => r.label.toLowerCase() === label.toLowerCase())) {
-      rows.push({ label, value: String(value) });
-    }
+  const seenKeys = new Set();
+
+  const normalizeKey = (label = "") =>
+    String(label)
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+
+  const pushRow = (label, value, { allowPlaceholder = false } = {}) => {
+    if (value === undefined || value === null) return;
+    const strVal = String(value).trim();
+    if (!strVal) return;
+    if (!allowPlaceholder && isPlaceholderValue(strVal)) return;
+
+    const key = normalizeKey(label);
+    if (!key || seenKeys.has(key)) return;
+    seenKeys.add(key);
+    rows.push({ label, value: strVal });
   };
 
   if (
@@ -472,28 +489,37 @@ const getDetailRows = (
     !Array.isArray(product.specs)
   ) {
     Object.entries(product.specs).forEach(([k, v]) => {
-      if (v !== null && v !== undefined && typeof v !== "object") {
-        pushRow(formatSpecLabel(k), v);
+      if (v === null || v === undefined || typeof v === "object") return;
+      const cleanKey = formatSpecLabel(k);
+      if (
+        isPerfumeProduct &&
+        /ram|rom|storage|color|colour|connectivity|battery|processor|camera|pixel|wattage/i.test(
+          cleanKey
+        )
+      ) {
+        return;
       }
+      pushRow(cleanKey, v);
     });
   }
 
-  pushRow("Product ID / SKU", product._id || product.id || "ZD-ITEM");
-  pushRow("Brand", product.brand || "ZD Mobile");
-  pushRow("Category", product.category || "Accessories");
-  pushRow("Model / Title", product.title || product.name);
-  pushRow("Model Number", product.model || "");
-  pushRow("Offer / Campaign", product.offerTag || "");
+  pushRow("Product ID / SKU", product._id || product.id, {
+    allowPlaceholder: true,
+  });
+  pushRow("Brand", product.brand);
+  pushRow("Category", product.category);
+  pushRow("Title", product.title || product.name);
+  pushRow("Model", product.model);
+  pushRow("Offer Tag", product.offerTag);
   pushRow(
-    "Available Coupons",
-    activeCoupons.length > 0
-      ? activeCoupons.map((c) => c.code).join(", ")
-      : ""
+    "Coupons",
+    activeCoupons.length > 0 ? activeCoupons.map((c) => c.code).join(", ") : ""
   );
+
   if (selectedSmellObj) {
-    pushRow("Scent / Smell Variant", selectedSmellObj.name);
-    pushRow("Fragrance Family", selectedSmellObj.family || "");
-    pushRow("Concentration", selectedSmellObj.concentration || "");
+    pushRow("Scent Variant", selectedSmellObj.name);
+    pushRow("Fragrance Family", selectedSmellObj.family);
+    pushRow("Concentration", selectedSmellObj.concentration);
     if (selectedSmellObj.topNotes?.length) {
       pushRow("Top Notes", selectedSmellObj.topNotes.join(", "));
     }
@@ -503,112 +529,47 @@ const getDetailRows = (
     if (selectedSmellObj.baseNotes?.length) {
       pushRow("Base Notes", selectedSmellObj.baseNotes.join(", "));
     }
-  }
-  pushRow("Processor", product.processor || "");
-  pushRow(
-    "Battery",
-    product.batteryMah && Number(product.batteryMah) > 0
-      ? `${product.batteryMah} mAh`
-      : ""
-  );
-  pushRow("Camera", product.camera || "");
-  pushRow("Display Resolution / Pixel", product.displayPixel || "");
-  if (!isPerfumeProduct) {
+    pushRow("Bottle Size", selectedVariantLabel);
+  } else {
+    pushRow("Processor", product.processor);
     pushRow(
-      "Color / Variant",
-      selectedColor || product.color || product.variant || "Standard"
+      "Battery",
+      product.batteryMah && Number(product.batteryMah) > 0
+        ? `${product.batteryMah} mAh`
+        : ""
     );
+    pushRow("Camera", product.camera);
+    pushRow("Display Resolution", product.displayPixel);
+    pushRow("Colour", selectedColor || product.color);
+    pushRow("RAM / Storage", selectedVariantLabel || product.storage);
+    pushRow("Connectivity", product.connectivity);
   }
-  pushRow(
-    "RAM / Storage / Volume",
-    selectedVariantLabel || product.storage || product.ram || "Standard"
-  );
-  pushRow(
-    "Connectivity / Power",
-    product.connectivity || product.wattage || product.battery || "Standard"
-  );
-  pushRow("Selling Price", `₹${effectivePrice.toLocaleString("en-IN")}`);
+
+  if (effectivePrice > 0) {
+    pushRow("Selling Price", `₹${effectivePrice.toLocaleString("en-IN")}`, {
+      allowPlaceholder: true,
+    });
+  }
   if (mrpPrice > effectivePrice) {
-    pushRow("M.R.P.", `₹${mrpPrice.toLocaleString("en-IN")}`);
+    pushRow("M.R.P.", `₹${mrpPrice.toLocaleString("en-IN")}`, {
+      allowPlaceholder: true,
+    });
     pushRow(
       "You Save",
       `₹${(mrpPrice - effectivePrice).toLocaleString("en-IN")} (${Math.round(
         ((mrpPrice - effectivePrice) / mrpPrice) * 100
-      )}%)`
+      )}%)`,
+      { allowPlaceholder: true }
     );
   }
   pushRow(
     "Availability",
-    stockNum === 0 ? "Out of Stock" : `In Stock (${stockNum} units)`
+    stockNum === 0 ? "Out of Stock" : `In Stock (${stockNum} units)`,
+    { allowPlaceholder: true }
   );
-  pushRow("Badge / Tag", product.badge || "Store Verified");
-  pushRow("Warranty", product.warranty || "Brand / Store Warranty Applicable");
-  pushRow(
-    "In The Box",
-    product.inTheBox || "1 Main Unit, Accessories & GST Invoice"
-  );
-  pushRow("Store Location", "ZD Mobile & Accessories, Gomtipur, Ahmedabad");
-
-  const skipKeys = new Set([
-    "_id",
-    "id",
-    "title",
-    "name",
-    "model",
-    "brand",
-    "category",
-    "price",
-    "sellingPrice",
-    "offerPrice",
-    "mrp",
-    "originalPrice",
-    "discount",
-    "stock",
-    "image",
-    "images",
-    "badge",
-    "offerTag",
-    "offerNote",
-    "coupons",
-    "smellVariants",
-    "rating",
-    "reviews",
-    "reviewCount",
-    "reviewsCount",
-    "description",
-    "desc",
-    "highlights",
-    "features",
-    "specs",
-    "color",
-    "colors",
-    "colorImages",
-    "colorOptions",
-    "variants",
-    "variant",
-    "storage",
-    "ram",
-    "connectivity",
-    "wattage",
-    "battery",
-    "batteryMah",
-    "processor",
-    "camera",
-    "displayPixel",
-    "warranty",
-    "inTheBox",
-    "createdAt",
-    "updatedAt",
-    "__v",
-  ]);
-
-  Object.entries(product).forEach(([key, val]) => {
-    if (!skipKeys.has(key) && val !== null && val !== undefined && val !== "") {
-      if (typeof val !== "object") {
-        pushRow(formatSpecLabel(key), val);
-      }
-    }
-  });
+  pushRow("Badge", product.badge);
+  pushRow("Warranty", product.warranty);
+  pushRow("In The Box", product.inTheBox);
 
   return rows;
 };
