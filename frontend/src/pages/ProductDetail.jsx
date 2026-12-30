@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate, Link, useLocation } from "react-router-dom";
 import {
   Star,
@@ -62,50 +62,6 @@ const formatSpecLabel = (key) =>
     .replace(/([A-Z])/g, " $1")
     .replace(/[_-]+/g, " ")
     .replace(/^\w/, (c) => c.toUpperCase());
-
-const isPlaceholderValue = (val = "") => {
-  const clean = String(val || "")
-    .trim()
-    .toLowerCase();
-  return !clean || clean === "standard" || clean === "n/a" || clean === "none";
-};
-
-const canonicalSpecKey = (label = "") => {
-  const k = String(label)
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-
-  if (k === "batterymah" || k === "battery") return "battery";
-  if (
-    k === "displaypixel" ||
-    k === "displayresolution" ||
-    k === "pixel" ||
-    k === "resolution"
-  ) {
-    return "display";
-  }
-  if (
-    k === "colorvariant" ||
-    k === "availablecolors" ||
-    k === "colour" ||
-    k === "color"
-  ) {
-    return "color";
-  }
-  if (k === "connectivitypower" || k === "connectivity") {
-    return "connectivity";
-  }
-  if (k === "ramstorage" || k === "storage" || k === "ram") {
-    return "storage";
-  }
-  if (k === "modeltitle" || k === "title" || k === "name") {
-    return "title";
-  }
-  if (k === "modelnumber" || k === "model") {
-    return "model";
-  }
-  return k;
-};
 
 const getColorSwatch = (label = "", customHex = "") => {
   const cleanHex = String(customHex || "").trim();
@@ -501,18 +457,13 @@ const getDetailRows = (
   if (!product) return [];
 
   const rows = [];
-  const seenKeys = new Set();
-
-  const pushRow = (label, value, { allowPlaceholder = false } = {}) => {
-    if (value === undefined || value === null) return;
-    const strVal = String(value).trim();
-    if (!strVal) return;
-    if (!allowPlaceholder && isPlaceholderValue(strVal)) return;
-
-    const key = canonicalSpecKey(label);
-    if (!key || seenKeys.has(key)) return;
-    seenKeys.add(key);
-    rows.push({ label, value: strVal });
+  const pushRow = (label, value) => {
+    if (value === undefined || value === null || String(value).trim() === "") {
+      return;
+    }
+    if (!rows.some((r) => r.label.toLowerCase() === label.toLowerCase())) {
+      rows.push({ label, value: String(value) });
+    }
   };
 
   if (
@@ -521,49 +472,28 @@ const getDetailRows = (
     !Array.isArray(product.specs)
   ) {
     Object.entries(product.specs).forEach(([k, v]) => {
-      if (v === null || v === undefined || typeof v === "object") return;
-      const rawKey = String(k).toLowerCase().replace(/[^a-z0-9]/g, "");
-      if (
-        rawKey === "batterymah" ||
-        rawKey === "connectivitypower" ||
-        rawKey === "displaypixel" ||
-        rawKey === "colorvariant" ||
-        rawKey === "availablecolors" ||
-        rawKey === "smellvariantslist"
-      ) {
-        return;
+      if (v !== null && v !== undefined && typeof v !== "object") {
+        pushRow(formatSpecLabel(k), v);
       }
-
-      const cleanKey = formatSpecLabel(k);
-      if (
-        isPerfumeProduct &&
-        /ram|rom|storage|color|colour|connectivity|battery|processor|camera|pixel|wattage/i.test(
-          cleanKey
-        )
-      ) {
-        return;
-      }
-      pushRow(cleanKey, v);
     });
   }
 
-  pushRow("Product ID / SKU", product._id || product.id, {
-    allowPlaceholder: true,
-  });
-  pushRow("Brand", product.brand);
-  pushRow("Category", product.category);
-  pushRow("Title", product.title || product.name);
-  pushRow("Model", product.model);
-  pushRow("Offer Tag", product.offerTag);
+  pushRow("Product ID / SKU", product._id || product.id || "ZD-ITEM");
+  pushRow("Brand", product.brand || "ZD Mobile");
+  pushRow("Category", product.category || "Accessories");
+  pushRow("Model / Title", product.title || product.name);
+  pushRow("Model Number", product.model || "");
+  pushRow("Offer / Campaign", product.offerTag || "");
   pushRow(
-    "Coupons",
-    activeCoupons.length > 0 ? activeCoupons.map((c) => c.code).join(", ") : ""
+    "Available Coupons",
+    activeCoupons.length > 0
+      ? activeCoupons.map((c) => c.code).join(", ")
+      : ""
   );
-
   if (selectedSmellObj) {
-    pushRow("Scent Variant", selectedSmellObj.name);
-    pushRow("Fragrance Family", selectedSmellObj.family);
-    pushRow("Concentration", selectedSmellObj.concentration);
+    pushRow("Scent / Smell Variant", selectedSmellObj.name);
+    pushRow("Fragrance Family", selectedSmellObj.family || "");
+    pushRow("Concentration", selectedSmellObj.concentration || "");
     if (selectedSmellObj.topNotes?.length) {
       pushRow("Top Notes", selectedSmellObj.topNotes.join(", "));
     }
@@ -573,47 +503,112 @@ const getDetailRows = (
     if (selectedSmellObj.baseNotes?.length) {
       pushRow("Base Notes", selectedSmellObj.baseNotes.join(", "));
     }
-    pushRow("Bottle Size", selectedVariantLabel);
-  } else {
-    pushRow("Processor", product.processor);
+  }
+  pushRow("Processor", product.processor || "");
+  pushRow(
+    "Battery",
+    product.batteryMah && Number(product.batteryMah) > 0
+      ? `${product.batteryMah} mAh`
+      : ""
+  );
+  pushRow("Camera", product.camera || "");
+  pushRow("Display Resolution / Pixel", product.displayPixel || "");
+  if (!isPerfumeProduct) {
     pushRow(
-      "Battery",
-      product.batteryMah && Number(product.batteryMah) > 0
-        ? `${product.batteryMah} mAh`
-        : ""
+      "Color / Variant",
+      selectedColor || product.color || product.variant || "Standard"
     );
-    pushRow("Camera", product.camera);
-    pushRow("Display Resolution", product.displayPixel);
-    pushRow("Colour", selectedColor || product.color);
-    pushRow("RAM / Storage", selectedVariantLabel || product.storage);
-    pushRow("Connectivity", product.connectivity);
   }
-
-  if (effectivePrice > 0) {
-    pushRow("Selling Price", `₹${effectivePrice.toLocaleString("en-IN")}`, {
-      allowPlaceholder: true,
-    });
-  }
+  pushRow(
+    "RAM / Storage / Volume",
+    selectedVariantLabel || product.storage || product.ram || "Standard"
+  );
+  pushRow(
+    "Connectivity / Power",
+    product.connectivity || product.wattage || product.battery || "Standard"
+  );
+  pushRow("Selling Price", `₹${effectivePrice.toLocaleString("en-IN")}`);
   if (mrpPrice > effectivePrice) {
-    pushRow("M.R.P.", `₹${mrpPrice.toLocaleString("en-IN")}`, {
-      allowPlaceholder: true,
-    });
+    pushRow("M.R.P.", `₹${mrpPrice.toLocaleString("en-IN")}`);
     pushRow(
       "You Save",
       `₹${(mrpPrice - effectivePrice).toLocaleString("en-IN")} (${Math.round(
         ((mrpPrice - effectivePrice) / mrpPrice) * 100
-      )}%)`,
-      { allowPlaceholder: true }
+      )}%)`
     );
   }
   pushRow(
     "Availability",
-    stockNum === 0 ? "Out of Stock" : `In Stock (${stockNum} units)`,
-    { allowPlaceholder: true }
+    stockNum === 0 ? "Out of Stock" : `In Stock (${stockNum} units)`
   );
-  pushRow("Badge", product.badge);
-  pushRow("Warranty", product.warranty);
-  pushRow("In The Box", product.inTheBox);
+  pushRow("Badge / Tag", product.badge || "Store Verified");
+  pushRow("Warranty", product.warranty || "Brand / Store Warranty Applicable");
+  pushRow(
+    "In The Box",
+    product.inTheBox || "1 Main Unit, Accessories & GST Invoice"
+  );
+  pushRow("Store Location", "ZD Mobile & Accessories, Gomtipur, Ahmedabad");
+
+  const skipKeys = new Set([
+    "_id",
+    "id",
+    "title",
+    "name",
+    "model",
+    "brand",
+    "category",
+    "price",
+    "sellingPrice",
+    "offerPrice",
+    "mrp",
+    "originalPrice",
+    "discount",
+    "stock",
+    "image",
+    "images",
+    "badge",
+    "offerTag",
+    "offerNote",
+    "coupons",
+    "smellVariants",
+    "rating",
+    "reviews",
+    "reviewCount",
+    "reviewsCount",
+    "description",
+    "desc",
+    "highlights",
+    "features",
+    "specs",
+    "color",
+    "colors",
+    "colorImages",
+    "colorOptions",
+    "variants",
+    "variant",
+    "storage",
+    "ram",
+    "connectivity",
+    "wattage",
+    "battery",
+    "batteryMah",
+    "processor",
+    "camera",
+    "displayPixel",
+    "warranty",
+    "inTheBox",
+    "createdAt",
+    "updatedAt",
+    "__v",
+  ]);
+
+  Object.entries(product).forEach(([key, val]) => {
+    if (!skipKeys.has(key) && val !== null && val !== undefined && val !== "") {
+      if (typeof val !== "object") {
+        pushRow(formatSpecLabel(key), val);
+      }
+    }
+  });
 
   return rows;
 };
@@ -649,22 +644,18 @@ const ProductDetail = ({ onAddToCart }) => {
   const [copiedCode, setCopiedCode] = useState("");
   const [appliedCouponCode, setAppliedCouponCode] = useState("");
 
-  const fetchLiveProduct = useCallback(
-    async (isActiveRef = { current: true }) => {
-      const noCacheHeaders = {
-        "Cache-Control": "no-cache, no-store, must-revalidate",
-        Pragma: "no-cache",
-        Expires: "0",
-      };
+  useEffect(() => {
+    let active = true;
+    setLoadingProduct((prev) => (product ? prev : true));
 
+    const fetchLiveProduct = async () => {
       try {
         const { data } = await api.get("/products", {
           params: { _t: Date.now() },
-          headers: noCacheHeaders,
         });
         const list = extractProductsList(data);
 
-        if (!isActiveRef.current) return;
+        if (!active) return;
         setCatalog(list);
         syncCatalogCache(list);
 
@@ -673,61 +664,29 @@ const ProductDetail = ({ onAddToCart }) => {
         );
         if (found) {
           setProduct(found);
-          return;
+        } else {
+          const singleRes = await api.get(`/products/${id}`, {
+            params: { _t: Date.now() },
+          });
+          if (!active) return;
+          const singleProd = singleRes?.data?.product || singleRes?.data || null;
+          setProduct(
+            singleProd && (singleProd._id || singleProd.id) ? singleProd : null
+          );
         }
-
-        const singleRes = await api.get(`/products/${id}`, {
-          params: { _t: Date.now() },
-          headers: noCacheHeaders,
-        });
-        if (!isActiveRef.current) return;
-        const singleProd =
-          singleRes?.data?.product || singleRes?.data?.data || singleRes?.data || null;
-        setProduct(
-          singleProd && (singleProd._id || singleProd.id) ? singleProd : null
-        );
       } catch {
         // Keep current product state if request fails
       } finally {
-        if (isActiveRef.current) setLoadingProduct(false);
-      }
-    },
-    [id]
-  );
-
-  useEffect(() => {
-    const activeRef = { current: true };
-    setLoadingProduct((prev) => (product ? prev : true));
-    fetchLiveProduct(activeRef);
-
-    const handleRefresh = () => {
-      if (document.visibilityState === "hidden") return;
-      fetchLiveProduct(activeRef);
-    };
-
-    const handleStorage = (e) => {
-      if (
-        e.key === "zd_home_products_cache_v1" ||
-        e.key === "zd_shop_products_cache_v1" ||
-        e.key === "zd_stock_updated_at"
-      ) {
-        fetchLiveProduct(activeRef);
+        if (active) setLoadingProduct(false);
       }
     };
 
-    window.addEventListener("focus", handleRefresh);
-    window.addEventListener("pageshow", handleRefresh);
-    document.addEventListener("visibilitychange", handleRefresh);
-    window.addEventListener("storage", handleStorage);
+    fetchLiveProduct();
 
     return () => {
-      activeRef.current = false;
-      window.removeEventListener("focus", handleRefresh);
-      window.removeEventListener("pageshow", handleRefresh);
-      document.removeEventListener("visibilitychange", handleRefresh);
-      window.removeEventListener("storage", handleStorage);
+      active = false;
     };
-  }, [fetchLiveProduct]);
+  }, [id]);
 
   const basePrice = Math.max(
     0,
@@ -772,19 +731,6 @@ const ProductDetail = ({ onAddToCart }) => {
   const [selectedImage, setSelectedImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [addedToast, setAddedToast] = useState(false);
-
-  const imgBoxRef = useRef(null);
-  const zoomPanelRef = useRef(null);
-  const [isZooming, setIsZooming] = useState(false);
-  const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
-  const [boxSize, setBoxSize] = useState({ width: 400, height: 400 });
-  const [cursorPos, setCursorPos] = useState({ x: 200, y: 200 });
-  const [panelSize, setPanelSize] = useState({ width: 680, height: 460 });
-
-  const touchStartX = useRef(null);
-  const touchStartY = useRef(null);
-  const touchDeltaX = useRef(0);
-  const didSwipeRef = useRef(false);
 
   useEffect(() => {
     if (!productColors.length) {
@@ -845,6 +791,19 @@ const ProductDetail = ({ onAddToCart }) => {
       ),
     [product, activeColorObj, basePrice, baseMrp, overallStockNum]
   );
+
+  const imgBoxRef = useRef(null);
+  const zoomPanelRef = useRef(null);
+  const [isZooming, setIsZooming] = useState(false);
+  const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
+  const [boxSize, setBoxSize] = useState({ width: 400, height: 400 });
+  const [cursorPos, setCursorPos] = useState({ x: 200, y: 200 });
+  const [panelSize, setPanelSize] = useState({ width: 680, height: 460 });
+
+  const touchStartX = useRef(null);
+  const touchStartY = useRef(null);
+  const touchDeltaX = useRef(0);
+  const didSwipeRef = useRef(false);
 
   const activeVariant = productVariants[selectedVariantIdx] || null;
 
