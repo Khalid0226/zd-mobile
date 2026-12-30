@@ -407,18 +407,71 @@ const computeServerDeliveryFee = (
   return 99;
 };
 
-const computeServerCouponDiscount = (rawCode = "", subtotal = 0) => {
+const computeServerCouponDiscount = async (
+  rawCode = "",
+  items = [],
+  subtotal = 0
+) => {
   const code = String(rawCode || "")
     .trim()
     .toUpperCase();
-  if (!code) return { couponCode: "", couponDiscount: 0 };
-  if (code === "ZD100" && subtotal >= 499) {
-    return { couponCode: "ZD100", couponDiscount: 100 };
+  if (!code || subtotal <= 0) return { couponCode: "", couponDiscount: 0 };
+
+  const itemList = Array.isArray(items) ? items : [];
+  let matchedCoupon = null;
+  let eligibleSubtotal = subtotal;
+
+  for (const it of itemList) {
+    const doc = await findProductDocByItem(it);
+    const coupons = Array.isArray(doc?.coupons) ? doc.coupons : [];
+    const found = coupons.find(
+      (c) =>
+        c &&
+        c.isActive !== false &&
+        String(c.code || "").trim().toUpperCase() === code
+    );
+    if (found) {
+      matchedCoupon = found;
+      const itemTotal = toNonNegNumber(
+        it?.lineTotal,
+        toNonNegNumber(it?.price, 0) * Math.max(1, toNonNegInt(it?.qty, 1))
+      );
+      eligibleSubtotal = Math.max(itemTotal, subtotal);
+      break;
+    }
   }
-  if (code === "GOMTIPUR50" && subtotal >= 299) {
-    return { couponCode: "GOMTIPUR50", couponDiscount: 50 };
+
+  if (!matchedCoupon) {
+    return { couponCode: "", couponDiscount: 0 };
   }
-  return { couponCode: "", couponDiscount: 0 };
+
+  const minOrder = Math.max(0, toNonNegNumber(matchedCoupon.minOrderValue, 0));
+  if (eligibleSubtotal < minOrder) {
+    return { couponCode: "", couponDiscount: 0 };
+  }
+
+  const value = Math.max(0, toNonNegNumber(matchedCoupon.discountValue, 0));
+  if (value <= 0) {
+    return { couponCode: "", couponDiscount: 0 };
+  }
+
+  let discount =
+    matchedCoupon.discountType === "percent"
+      ? (eligibleSubtotal * value) / 100
+      : value;
+
+  const maxDiscount = Math.max(
+    0,
+    toNonNegNumber(matchedCoupon.maxDiscount, 0)
+  );
+  if (maxDiscount > 0) {
+    discount = Math.min(discount, maxDiscount);
+  }
+
+  discount = Math.max(0, Math.min(subtotal, Math.round(discount)));
+  return discount > 0
+    ? { couponCode: code, couponDiscount: discount }
+    : { couponCode: "", couponDiscount: 0 };
 };
 
 const applyStockDeltaToProduct = (prod, entry, direction) => {
@@ -675,7 +728,11 @@ const restoreStockForOrder = async (orderDoc) => {
   }
 };
 
-const buildValidatedOrderPayload = async (body = {}, user = null, session = null) => {
+const buildValidatedOrderPayload = async (
+  body = {},
+  user = null,
+  session = null
+) => {
   const rawItems = Array.isArray(body.items) ? body.items : [];
   if (rawItems.length === 0) {
     return {
@@ -831,8 +888,9 @@ const buildValidatedOrderPayload = async (body = {}, user = null, session = null
       .slice(0, 6) || "380021";
 
   const itemDiscount = Math.max(0, mrpTotal - subtotal);
-  const { couponCode, couponDiscount } = computeServerCouponDiscount(
+  const { couponCode, couponDiscount } = await computeServerCouponDiscount(
     body.couponCode,
+    orderItemsPayload,
     subtotal
   );
   const deliveryFee = computeServerDeliveryFee(
@@ -973,7 +1031,11 @@ export const createRazorpayOrder = async (req, res) => {
     }
 
     const body = req.body || {};
-    const pricing = await buildValidatedOrderPayload(body, req.user, req.session);
+    const pricing = await buildValidatedOrderPayload(
+      body,
+      req.user,
+      req.session
+    );
     if (!pricing.ok) {
       return res.status(pricing.status || 400).json({
         ok: false,
@@ -989,7 +1051,9 @@ export const createRazorpayOrder = async (req, res) => {
       });
     }
 
-    const receiptId = `rcpt_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
+    const receiptId = `rcpt_${Date.now()}_${Math.floor(
+      1000 + Math.random() * 9000
+    )}`;
 
     const razorpayOrder = await rzp.client.orders.create({
       amount: amountInPaise,
@@ -999,6 +1063,8 @@ export const createRazorpayOrder = async (req, res) => {
         customerName: pricing.cleanName,
         customerPhone: pricing.cleanPhone,
         fulfillmentMode: pricing.fulfillmentMode,
+        couponCode: pricing.couponCode || "",
+        couponDiscount: String(pricing.couponDiscount || 0),
       },
     });
 
@@ -1007,6 +1073,8 @@ export const createRazorpayOrder = async (req, res) => {
       keyId: rzp.keyId,
       razorpayOrder,
       amount: pricing.totalAmount,
+      couponCode: pricing.couponCode,
+      couponDiscount: pricing.couponDiscount,
       amountInPaise,
       currency: "INR",
     });
@@ -1070,7 +1138,11 @@ export const verifyRazorpayPayment = async (req, res) => {
       });
     }
 
-    const pricing = await buildValidatedOrderPayload(body, req.user, req.session);
+    const pricing = await buildValidatedOrderPayload(
+      body,
+      req.user,
+      req.session
+    );
     if (!pricing.ok) {
       return res.status(pricing.status || 400).json({
         ok: false,
@@ -1129,7 +1201,11 @@ export const createOrder = async (req, res) => {
       });
     }
 
-    const pricing = await buildValidatedOrderPayload(body, req.user, req.session);
+    const pricing = await buildValidatedOrderPayload(
+      body,
+      req.user,
+      req.session
+    );
     if (!pricing.ok) {
       return res.status(pricing.status || 400).json({
         ok: false,
@@ -1363,7 +1439,6 @@ export const updateOrderStatus = async (req, res) => {
       });
     }
 
-    // Save device unit details (IMEI 1, IMEI 2, Serial No) when marking order as Shipped
     if (isAdmin && status === "Shipped" && Array.isArray(order.items)) {
       const reqItemsMap = new Map();
       if (Array.isArray(incomingItems)) {
