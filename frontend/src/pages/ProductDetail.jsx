@@ -70,6 +70,43 @@ const isPlaceholderValue = (val = "") => {
   return !clean || clean === "standard" || clean === "n/a" || clean === "none";
 };
 
+const canonicalSpecKey = (label = "") => {
+  const k = String(label)
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+  if (k === "batterymah" || k === "battery") return "battery";
+  if (
+    k === "displaypixel" ||
+    k === "displayresolution" ||
+    k === "pixel" ||
+    k === "resolution"
+  ) {
+    return "display";
+  }
+  if (
+    k === "colorvariant" ||
+    k === "availablecolors" ||
+    k === "colour" ||
+    k === "color"
+  ) {
+    return "color";
+  }
+  if (k === "connectivitypower" || k === "connectivity") {
+    return "connectivity";
+  }
+  if (k === "ramstorage" || k === "storage" || k === "ram") {
+    return "storage";
+  }
+  if (k === "modeltitle" || k === "title" || k === "name") {
+    return "title";
+  }
+  if (k === "modelnumber" || k === "model") {
+    return "model";
+  }
+  return k;
+};
+
 const getColorSwatch = (label = "", customHex = "") => {
   const cleanHex = String(customHex || "").trim();
   if (cleanHex) return cleanHex;
@@ -466,18 +503,13 @@ const getDetailRows = (
   const rows = [];
   const seenKeys = new Set();
 
-  const normalizeKey = (label = "") =>
-    String(label)
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "");
-
   const pushRow = (label, value, { allowPlaceholder = false } = {}) => {
     if (value === undefined || value === null) return;
     const strVal = String(value).trim();
     if (!strVal) return;
     if (!allowPlaceholder && isPlaceholderValue(strVal)) return;
 
-    const key = normalizeKey(label);
+    const key = canonicalSpecKey(label);
     if (!key || seenKeys.has(key)) return;
     seenKeys.add(key);
     rows.push({ label, value: strVal });
@@ -490,6 +522,18 @@ const getDetailRows = (
   ) {
     Object.entries(product.specs).forEach(([k, v]) => {
       if (v === null || v === undefined || typeof v === "object") return;
+      const rawKey = String(k).toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (
+        rawKey === "batterymah" ||
+        rawKey === "connectivitypower" ||
+        rawKey === "displaypixel" ||
+        rawKey === "colorvariant" ||
+        rawKey === "availablecolors" ||
+        rawKey === "smellvariantslist"
+      ) {
+        return;
+      }
+
       const cleanKey = formatSpecLabel(k);
       if (
         isPerfumeProduct &&
