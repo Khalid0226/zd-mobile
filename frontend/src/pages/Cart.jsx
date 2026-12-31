@@ -31,6 +31,9 @@ const DEFAULT_PINCODE = "380021";
 const RAZORPAY_SCRIPT_SRC = "https://checkout.razorpay.com/v1/checkout.js";
 const COD_MAX_ITEM_PRICE = 999;
 
+const OBJECT_ID_REGEX = /^[a-f\d]{24}$/i;
+const isValidObjectId = (val) => OBJECT_ID_REGEX.test(String(val || "").trim());
+
 const PICKUP_BRANCHES = [
   {
     id: "gomtipur",
@@ -285,27 +288,34 @@ const resolveItemMaxStock = (item, catalogList = []) => {
 
   let stockLimit = Math.max(0, toNonNegInt(source.stock, 0));
 
-  const smellName = String(
-    item?.smellVariant || item?.color || ""
-  )
+  const smellName = String(item?.smellVariant || item?.color || "")
     .trim()
     .toLowerCase();
-  const volumeLabel = String(
-    item?.volumeLabel || item?.variant || ""
-  )
+  const volumeLabel = String(item?.volumeLabel || item?.variant || "")
     .trim()
     .toLowerCase();
 
-  if (smellName && Array.isArray(source?.smellVariants) && source.smellVariants.length > 0) {
+  if (
+    smellName &&
+    Array.isArray(source?.smellVariants) &&
+    source.smellVariants.length > 0
+  ) {
     const matchedSmell = source.smellVariants.find(
       (sv) => String(sv?.name || "").trim().toLowerCase() === smellName
     );
     if (matchedSmell) {
-      if (Array.isArray(matchedSmell.volumeOptions) && matchedSmell.volumeOptions.length > 0) {
+      if (
+        Array.isArray(matchedSmell.volumeOptions) &&
+        matchedSmell.volumeOptions.length > 0
+      ) {
         const matchedVol = matchedSmell.volumeOptions.find(
           (v) => String(v?.label || "").trim().toLowerCase() === volumeLabel
         );
-        if (matchedVol && matchedVol.stock !== undefined && matchedVol.stock !== null) {
+        if (
+          matchedVol &&
+          matchedVol.stock !== undefined &&
+          matchedVol.stock !== null
+        ) {
           return Math.max(0, toNonNegInt(matchedVol.stock, 0));
         }
       }
@@ -662,9 +672,10 @@ const Cart = ({
         const rawVariantValue = getItemRawVariantValue(item);
         const colorValue = getItemColorValue(item);
         const lineKey = getCanonicalLineKey(item, idx);
-        const itemId = String(
-          item?.productId || item?._id || item?.id || lineKey
+        const rawProductId = String(
+          item?.productId || item?._id || item?.id || ""
         ).trim();
+        const itemId = rawProductId || lineKey;
         const actionId = lineKey;
         const lineTotal = unitPrice * qty;
         const prepaidCfg = resolvePrepaidConfig(
@@ -680,6 +691,7 @@ const Cart = ({
           ...item,
           _lineKey: lineKey,
           _itemId: itemId,
+          _hasValidProductId: isValidObjectId(rawProductId),
           _actionId: actionId,
           _variantLabel: variantLabel,
           _rawVariantValue: rawVariantValue,
@@ -1569,6 +1581,12 @@ const Cart = ({
                 const isBusy = pendingQtyKey === line._actionId;
                 const isIncDisabled =
                   isBusy || (line._maxStock !== null && line._qty >= line._maxStock);
+                const lineHref = line._hasValidProductId
+                  ? `/product/${line._itemId}`
+                  : "/shop";
+                const lineState = line._hasValidProductId
+                  ? undefined
+                  : { product: line };
 
                 return (
                   <div
@@ -1576,7 +1594,8 @@ const Cart = ({
                     className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col sm:flex-row gap-4 sm:items-center shadow-xs"
                   >
                     <Link
-                      to={`/product/${line._itemId}`}
+                      to={lineHref}
+                      state={lineState}
                       className="w-20 h-20 rounded-lg bg-gray-50 border border-gray-100 p-2 shrink-0 flex items-center justify-center self-center sm:self-auto"
                     >
                       <img
@@ -1624,7 +1643,8 @@ const Cart = ({
                       </div>
 
                       <Link
-                        to={`/product/${line._itemId}`}
+                        to={lineHref}
+                        state={lineState}
                         className="block text-sm sm:text-base font-extrabold text-gray-900 hover:text-orange-600 truncate mt-0.5"
                       >
                         {line.title}
@@ -1709,21 +1729,31 @@ const Cart = ({
                   </h2>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {quickAddons.map((addon) => {
+                      const addonId = String(addon?._id || addon?.id || "").trim();
                       const addonPrice = getItemPrice(addon);
+                      const addonHref = isValidObjectId(addonId)
+                        ? `/product/${addonId}`
+                        : "/shop";
                       return (
                         <div
-                          key={addon._id}
+                          key={addonId || addon.title}
                           className="border border-gray-200 rounded-lg p-2 flex flex-col justify-between"
                         >
                           <div>
-                            <img
-                              src={addon.image}
-                              alt={addon.title}
-                              className="w-full h-16 object-contain bg-gray-50 rounded p-1 mb-1.5"
-                            />
-                            <p className="text-[11px] font-bold text-gray-900 line-clamp-1">
-                              {addon.title}
-                            </p>
+                            <Link
+                              to={addonHref}
+                              state={{ product: addon }}
+                              className="block"
+                            >
+                              <img
+                                src={addon.image}
+                                alt={addon.title}
+                                className="w-full h-16 object-contain bg-gray-50 rounded p-1 mb-1.5 hover:opacity-90 transition"
+                              />
+                              <p className="text-[11px] font-bold text-gray-900 hover:text-orange-600 line-clamp-1 transition">
+                                {addon.title}
+                              </p>
+                            </Link>
                             <p className="text-xs font-black text-gray-900 mt-0.5 tabular-nums">
                               ₹{addonPrice.toLocaleString("en-IN")}
                             </p>
@@ -1731,13 +1761,13 @@ const Cart = ({
                           <button
                             type="button"
                             onClick={() => handleQuickAdd(addon)}
-                            className={`mt-1.5 w-full text-[11px] font-bold py-1 rounded-md inline-flex items-center justify-center gap-1 cursor-pointer ${addedId === addon._id
+                            className={`mt-1.5 w-full text-[11px] font-bold py-1 rounded-md inline-flex items-center justify-center gap-1 cursor-pointer ${addedId === addonId
                                 ? "bg-emerald-600 text-white"
                                 : "bg-orange-500 hover:bg-orange-600 text-white"
                               }`}
                           >
                             <ShoppingCart className="w-3 h-3" />
-                            {addedId === addon._id ? "Added" : "Add"}
+                            {addedId === addonId ? "Added" : "Add"}
                           </button>
                         </div>
                       );
