@@ -1868,6 +1868,18 @@ export const updateOrderStatus = async (req, res) => {
 
     if (isAdmin && incomingPaymentStatus) {
       order.paymentStatus = incomingPaymentStatus;
+      if (incomingPaymentStatus === "Paid" && !order.paidAt) {
+        order.paidAt = new Date();
+      }
+    } else if (
+      isAdmin &&
+      status === "Delivered" &&
+      String(order.paymentStatus || "").toLowerCase() !== "refunded"
+    ) {
+      order.paymentStatus = "Paid";
+      if (!order.paidAt) {
+        order.paidAt = new Date();
+      }
     }
 
     if (isPickupOrder) {
