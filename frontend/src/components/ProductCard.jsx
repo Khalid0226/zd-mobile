@@ -60,11 +60,11 @@ const ProductCard = ({ product, onAddToCart }) => {
   };
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 hover:border-orange-400 hover:shadow-lg transition-all duration-200 flex flex-col justify-between overflow-hidden group">
+    <div className="bg-white rounded-lg border border-gray-200 hover:border-orange-400 hover:shadow-lg transition-all duration-200 flex flex-col h-full overflow-hidden group">
       <Link
         to={`/product/${productId}`}
         state={{ product: normalizedProduct }}
-        className="relative block bg-gray-50 p-3 sm:p-4"
+        className="relative block bg-gray-50 p-3 sm:p-4 shrink-0"
       >
         {discountPercent > 0 && (
           <span className="absolute top-2 left-2 bg-orange-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-sm z-10">
@@ -86,37 +86,45 @@ const ProductCard = ({ product, onAddToCart }) => {
         </div>
       </Link>
 
-      <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between">
+      <div className="p-3 sm:p-4 flex-1 flex flex-col">
         <div>
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-orange-600">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-orange-600 block">
             {brand}
           </span>
 
-          <Link to={`/product/${productId}`} state={{ product: normalizedProduct }}>
-            <h3 className="text-xs sm:text-sm font-medium text-gray-900 line-clamp-2 hover:text-orange-600 transition mt-0.5 leading-snug">
+          <Link
+            to={`/product/${productId}`}
+            state={{ product: normalizedProduct }}
+            className="block mt-0.5"
+          >
+            <h3 className="text-xs sm:text-sm font-medium text-gray-900 line-clamp-2 min-h-[2.45rem] sm:min-h-[2.75rem] hover:text-orange-600 transition leading-snug">
               {title}
             </h3>
           </Link>
 
-          {(rating > 0 || reviewCount > 0) && (
-            <div className="flex items-center gap-1 mt-1.5">
-              <div className="flex items-center bg-orange-500 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-xs gap-0.5">
-                <span>{rating}</span>
-                <Star className="w-3 h-3 fill-white" />
+          <div className="flex items-center gap-1.5 mt-1.5 min-h-[22px] flex-wrap">
+            {(rating > 0 || reviewCount > 0) && (
+              <div className="flex items-center gap-1">
+                <div className="flex items-center bg-orange-500 text-white text-[11px] font-bold px-1.5 py-0.5 rounded-xs gap-0.5">
+                  <span>{rating}</span>
+                  <Star className="w-3 h-3 fill-white" />
+                </div>
+                {reviewCount > 0 && (
+                  <span className="text-xs text-gray-500">({reviewCount})</span>
+                )}
               </div>
-              {reviewCount > 0 && (
-                <span className="text-xs text-gray-500">({reviewCount})</span>
-              )}
-            </div>
-          )}
+            )}
 
-          {product.isHotDeal && (
-            <span className="inline-block mt-2 bg-orange-100 text-orange-700 border border-orange-200 text-[10px] font-bold px-2 py-0.5 rounded-xs">
-              ZD Hot Deal
-            </span>
-          )}
+            {product.isHotDeal && (
+              <span className="inline-block bg-orange-100 text-orange-700 border border-orange-200 text-[10px] font-bold px-2 py-0.5 rounded-xs">
+                ZD Hot Deal
+              </span>
+            )}
+          </div>
+        </div>
 
-          <div className="mt-2 flex items-baseline gap-1.5 flex-wrap">
+        <div className="mt-auto pt-2.5">
+          <div className="flex items-baseline gap-1.5 flex-wrap">
             <span className="text-base sm:text-lg font-extrabold text-gray-900 tabular-nums">
               ₹{sellingPrice.toLocaleString("en-IN")}
             </span>
@@ -127,19 +135,19 @@ const ProductCard = ({ product, onAddToCart }) => {
             )}
           </div>
 
-          <p className="text-[11px] text-emerald-700 font-medium flex items-center gap-1 mt-1">
+          <p className="text-[11px] text-emerald-700 font-medium flex items-center gap-1 mt-1 whitespace-nowrap">
             <Store className="w-3 h-3 shrink-0" /> Free Gomtipur Store Pickup
           </p>
-        </div>
 
-        <button
-          type="button"
-          onClick={() => onAddToCart && onAddToCart(normalizedProduct)}
-          className="mt-3 w-full bg-orange-500 hover:bg-orange-600 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold py-2 px-3 rounded-full flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
-        >
-          <ShoppingCart className="w-4 h-4" />
-          Add to Cart
-        </button>
+          <button
+            type="button"
+            onClick={() => onAddToCart && onAddToCart(normalizedProduct)}
+            className="mt-3 w-full bg-orange-500 hover:bg-orange-600 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold py-2 px-3 rounded-full flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
+          >
+            <ShoppingCart className="w-4 h-4" />
+            Add to Cart
+          </button>
+        </div>
       </div>
     </div>
   );
