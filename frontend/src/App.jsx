@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   BrowserRouter as Router,
   Routes,
@@ -48,65 +48,17 @@ const getCartLineKey = (item) => {
   return `${id}__${variant}__${price}`;
 };
 
-const getCartStorageKey = (u) => {
-  const uid = String(u?._id || u?.id || "").trim();
-  return uid ? `zd_cart_${uid}` : "zd_cart_guest";
-};
-
-const readCartFromStorage = (key) => {
+const clearLegacyCartKeys = (u) => {
   try {
-    const saved = localStorage.getItem(key);
-    const parsed = saved ? JSON.parse(saved) : [];
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map((item) => ({
-      ...item,
-      _lineKey: getCartLineKey(item),
-    }));
-  } catch {
-    return [];
-  }
-};
-
-const writeCartToStorage = (key, items) => {
-  try {
-    localStorage.setItem(key, JSON.stringify(items));
-  } catch {
-    // ignore storage quota errors
-  }
-};
-
-const mergeCartLists = (primary = [], secondary = []) => {
-  const map = new Map();
-
-  const addEntry = (item) => {
-    const lineKey = getCartLineKey(item);
-    const qty = Math.max(1, Number(item?.qty || 1));
-    const maxStock = getItemMaxStock(item);
-
-    if (map.has(lineKey)) {
-      const existing = map.get(lineKey);
-      const itemMax = getItemMaxStock(existing) ?? maxStock;
-      const combined = Number(existing.qty || 1) + qty;
-      const capped = itemMax !== null ? Math.min(itemMax, combined) : combined;
-      map.set(lineKey, {
-        ...existing,
-        stock: itemMax !== null ? itemMax : existing.stock,
-        _lineKey: lineKey,
-        qty: capped,
-      });
-    } else {
-      const initial = maxStock !== null ? Math.min(maxStock, qty) : qty;
-      map.set(lineKey, {
-        ...item,
-        _lineKey: lineKey,
-        qty: Math.max(1, initial),
-      });
+    localStorage.removeItem("zd_cart");
+    localStorage.removeItem("zd_cart_guest");
+    const uid = String(u?._id || u?.id || "").trim();
+    if (uid) {
+      localStorage.removeItem(`zd_cart_${uid}`);
     }
-  };
-
-  primary.forEach(addEntry);
-  secondary.forEach(addEntry);
-  return Array.from(map.values());
+  } catch {
+    // ignore storage errors
+  }
 };
 
 const getItemMaxStock = (item) => {
@@ -146,6 +98,53 @@ const getItemMaxStock = (item) => {
   }
 
   return limit;
+};
+
+const mergeCartLists = (primary = [], secondary = []) => {
+  const map = new Map();
+
+  const addEntry = (item) => {
+    const lineKey = getCartLineKey(item);
+    const qty = Math.max(1, Number(item?.qty || 1));
+    const maxStock = getItemMaxStock(item);
+
+    if (map.has(lineKey)) {
+      const existing = map.get(lineKey);
+      const itemMax = getItemMaxStock(existing) ?? maxStock;
+      const combined = Number(existing.qty || 1) + qty;
+      const capped = itemMax !== null ? Math.min(itemMax, combined) : combined;
+      map.set(lineKey, {
+        ...existing,
+        stock: itemMax !== null ? itemMax : existing.stock,
+        _lineKey: lineKey,
+        qty: capped,
+      });
+    } else {
+      const initial = maxStock !== null ? Math.min(maxStock, qty) : qty;
+      map.set(lineKey, {
+        ...item,
+        _lineKey: lineKey,
+        qty: Math.max(1, initial),
+      });
+    }
+  };
+
+  primary.forEach(addEntry);
+  secondary.forEach(addEntry);
+  return Array.from(map.values());
+};
+
+const normalizeCartItems = (rawItems = []) => {
+  if (!Array.isArray(rawItems)) return [];
+  return rawItems.map((item) => {
+    const lineKey = getCartLineKey(item);
+    return {
+      ...item,
+      productId: String(item?.productId || item?._id || ""),
+      _lineKey: lineKey,
+      qty: Math.max(1, Number(item?.qty || 1)),
+    };
+  });
 };
 
 const SessionLoadingScreen = () => (
@@ -201,12 +200,11 @@ const AppContent = () => {
 
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const syncedUserIdRef = useRef("");
+  const cartRef = useRef([]);
 
-  const [cart, setCart] = useState(() => {
-    const legacyCart = readCartFromStorage("zd_cart");
-    const guestCart = readCartFromStorage("zd_cart_guest");
-    return mergeCartLists(guestCart, legacyCart);
-  });
+  const [cart, setCart] = useState([]);
+  cartRef.current = cart;
 
   // Orders hamesha backend API (/orders/my) aur React state se sync honge (localStorage mein nahi)
   const [orders, setOrders] = useState([]);
@@ -226,6 +224,60 @@ const AppContent = () => {
       // Keep existing state orders if endpoint fails
     }
   }, []);
+
+  const persistCartToServer = useCallback(async (action, payload, currentUser) => {
+    const uid = String(currentUser?._id || currentUser?.id || "").trim();
+    if (!uid) return null;
+
+    try {
+      if (action === "clear") {
+        const { data } = await api.delete("/cart");
+        return normalizeCartItems(data?.items || data?.cart?.items || []);
+      }
+      if (action === "remove") {
+        const { data } = await api.delete("/cart/item", { data: payload });
+        return normalizeCartItems(data?.items || data?.cart?.items || []);
+      }
+      const { data } = await api.put("/cart/item", payload);
+      return normalizeCartItems(data?.items || data?.cart?.items || []);
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const syncServerCart = useCallback(
+    async (currentUser, pendingItems = []) => {
+      const uid = String(currentUser?._id || currentUser?.id || "").trim();
+      if (!uid) return [];
+
+      clearLegacyCartKeys(currentUser);
+      const localPending = Array.isArray(pendingItems) ? pendingItems : [];
+
+      try {
+        let serverItems = [];
+        if (localPending.length > 0) {
+          const { data } = await api.post("/cart/merge", {
+            items: localPending,
+          });
+          serverItems = normalizeCartItems(
+            data?.items || data?.cart?.items || []
+          );
+        } else {
+          const { data } = await api.get("/cart");
+          serverItems = normalizeCartItems(
+            data?.items || data?.cart?.items || []
+          );
+        }
+
+        setCart(serverItems);
+        return serverItems;
+      } catch {
+        setCart(localPending);
+        return localPending;
+      }
+    },
+    []
+  );
 
   const restoreSessionUser = useCallback(async (isInitial = false) => {
     if (isInitial) {
@@ -252,33 +304,22 @@ const AppContent = () => {
     restoreSessionUser(true);
   }, [restoreSessionUser]);
 
-  // User badalne par us user ka cart load/merge karo (guest cart ko user cart mein merge)
+  // User login/session restore hone par server cart load + merge karo
   useEffect(() => {
     if (checkingAuth) return;
 
-    if (user?._id || user?.id) {
-      const userKey = getCartStorageKey(user);
-      const userSavedCart = readCartFromStorage(userKey);
-      const guestCart = readCartFromStorage("zd_cart_guest");
-      const legacyCart = readCartFromStorage("zd_cart");
-      const merged = mergeCartLists(
-        userSavedCart,
-        mergeCartLists(guestCart, legacyCart)
-      );
-
-      setCart(merged);
-      writeCartToStorage(userKey, merged);
-      try {
-        localStorage.removeItem("zd_cart_guest");
-        localStorage.removeItem("zd_cart");
-      } catch {
-        // ignore
+    const uid = String(user?._id || user?.id || "").trim();
+    if (uid) {
+      if (syncedUserIdRef.current !== uid) {
+        syncedUserIdRef.current = uid;
+        syncServerCart(user, cartRef.current);
       }
     } else {
-      const guestCart = readCartFromStorage("zd_cart_guest");
-      setCart(guestCart);
+      syncedUserIdRef.current = "";
+      clearLegacyCartKeys(null);
+      setCart([]);
     }
-  }, [user?._id, user?.id, checkingAuth]);
+  }, [user, checkingAuth, syncServerCart]);
 
   useEffect(() => {
     const role = String(user?.role || "").toLowerCase();
@@ -289,12 +330,6 @@ const AppContent = () => {
     }
   }, [user?._id, user?.role, syncMyOrders]);
 
-  useEffect(() => {
-    if (checkingAuth) return;
-    const activeKey = getCartStorageKey(user);
-    writeCartToStorage(activeKey, cart);
-  }, [cart, user, checkingAuth]);
-
   const handleAddToCart = (product, qty = 1) => {
     const addQty = Math.max(1, Number(qty) || 1);
     const lineKey = getCartLineKey(product);
@@ -303,6 +338,8 @@ const AppContent = () => {
     if (maxStock !== null && maxStock <= 0) {
       return;
     }
+
+    let itemToSync = null;
 
     setCart((prev) => {
       const exists = prev.some((item) => getCartLineKey(item) === lineKey);
@@ -313,21 +350,43 @@ const AppContent = () => {
           const combinedQty = Number(item.qty || 1) + addQty;
           const cappedQty =
             itemMax !== null ? Math.min(itemMax, combinedQty) : combinedQty;
-          return {
+          const updated = {
             ...item,
+            productId: String(
+              item?.productId || item?._id || product?._id || ""
+            ),
             stock: itemMax !== null ? itemMax : item.stock,
             _lineKey: lineKey,
             qty: cappedQty,
           };
+          itemToSync = updated;
+          return updated;
         });
       }
+
       const initialQty =
         maxStock !== null ? Math.min(maxStock, addQty) : addQty;
-      return [
-        ...prev,
-        { ...product, _lineKey: lineKey, qty: Math.max(1, initialQty) },
-      ];
+      const created = {
+        ...product,
+        productId: String(product?.productId || product?._id || ""),
+        _lineKey: lineKey,
+        qty: Math.max(1, initialQty),
+      };
+      itemToSync = created;
+      return [...prev, created];
     });
+
+    if (itemToSync && (user?._id || user?.id)) {
+      persistCartToServer(
+        "upsert",
+        { lineKey, item: itemToSync, qty: itemToSync.qty },
+        user
+      ).then((serverItems) => {
+        if (Array.isArray(serverItems)) {
+          setCart(serverItems);
+        }
+      });
+    }
   };
 
   const handleUpdateQty = (targetKey, nextQty) => {
@@ -337,11 +396,23 @@ const AppContent = () => {
           (item) => getCartLineKey(item) !== targetKey && item._id !== targetKey
         )
       );
+      if (user?._id || user?.id) {
+        persistCartToServer("remove", { lineKey: targetKey }, user).then(
+          (serverItems) => {
+            if (Array.isArray(serverItems)) {
+              setCart(serverItems);
+            }
+          }
+        );
+      }
       return;
     }
+
+    let updatedItem = null;
     setCart((prev) =>
       prev.map((item) => {
-        if (getCartLineKey(item) !== targetKey && item._id !== targetKey) {
+        const lineKey = getCartLineKey(item);
+        if (lineKey !== targetKey && item._id !== targetKey) {
           return item;
         }
         const maxStock = getItemMaxStock(item);
@@ -349,9 +420,26 @@ const AppContent = () => {
           maxStock !== null && maxStock > 0
             ? Math.min(maxStock, Math.max(1, nextQty))
             : Math.max(1, nextQty);
-        return { ...item, qty: safeQty };
+        updatedItem = { ...item, _lineKey: lineKey, qty: safeQty };
+        return updatedItem;
       })
     );
+
+    if (user?._id || user?.id) {
+      persistCartToServer(
+        "upsert",
+        {
+          lineKey: updatedItem?._lineKey || targetKey,
+          item: updatedItem,
+          qty: updatedItem?.qty ?? nextQty,
+        },
+        user
+      ).then((serverItems) => {
+        if (Array.isArray(serverItems)) {
+          setCart(serverItems);
+        }
+      });
+    }
   };
 
   const handleRemoveItem = (targetKey) => {
@@ -360,12 +448,23 @@ const AppContent = () => {
         (item) => getCartLineKey(item) !== targetKey && item._id !== targetKey
       )
     );
+    if (user?._id || user?.id) {
+      persistCartToServer("remove", { lineKey: targetKey }, user).then(
+        (serverItems) => {
+          if (Array.isArray(serverItems)) {
+            setCart(serverItems);
+          }
+        }
+      );
+    }
   };
 
   const handleClearCart = () => {
     setCart([]);
-    const activeKey = getCartStorageKey(user);
-    writeCartToStorage(activeKey, []);
+    clearLegacyCartKeys(user);
+    if (user?._id || user?.id) {
+      persistCartToServer("clear", {}, user);
+    }
   };
 
   const handlePlaceOrder = (newOrder) => {
@@ -382,44 +481,32 @@ const AppContent = () => {
   };
 
   const handleAuthSuccess = (userData) => {
-    if (userData?._id || userData?.id) {
-      const userKey = getCartStorageKey(userData);
-      const userSavedCart = readCartFromStorage(userKey);
-      const guestCart = readCartFromStorage("zd_cart_guest");
-      const currentCart = Array.isArray(cart) ? cart : [];
-      const merged = mergeCartLists(
-        userSavedCart,
-        mergeCartLists(currentCart, guestCart)
-      );
-      writeCartToStorage(userKey, merged);
-      try {
-        localStorage.removeItem("zd_cart_guest");
-        localStorage.removeItem("zd_cart");
-      } catch {
-        // ignore
-      }
+    const uid = String(userData?._id || userData?.id || "").trim();
+    clearLegacyCartKeys(userData);
+    if (uid) {
+      const merged = mergeCartLists([], cartRef.current);
       setCart(merged);
+      syncedUserIdRef.current = uid;
+      syncServerCart(userData, merged);
     }
     setUser(userData || null);
     setCheckingAuth(false);
   };
 
   const handleLogout = async () => {
-    const activeKey = getCartStorageKey(user);
     try {
-      // Logout se pehle current cart ko user key mein save rakho
-      writeCartToStorage(activeKey, cart);
       await api.post("/auth/logout");
     } catch {
       // ignore logout network errors and clear client state
     } finally {
+      clearLegacyCartKeys(user);
+      syncedUserIdRef.current = "";
       setStoredAuthToken("");
       setUser(null);
       setOrders([]);
       setCart([]);
       try {
         localStorage.removeItem("zd_orders");
-        localStorage.removeItem("zd_cart");
       } catch {
         // ignore
       }
@@ -427,7 +514,10 @@ const AppContent = () => {
     }
   };
 
-  const totalCartItems = cart.reduce((acc, item) => acc + Number(item.qty || 1), 0);
+  const totalCartItems = cart.reduce(
+    (acc, item) => acc + Number(item.qty || 1),
+    0
+  );
   const isAdminUser = String(user?.role || "").toLowerCase() === "admin";
 
   if (isAdminRoute) {

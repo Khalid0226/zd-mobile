@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import Razorpay from "razorpay";
 import Order from "../models/Order.js";
 import Product from "../models/Product.js";
+import Cart from "../models/Cart.js";
 import {
   sendInvoiceEmail,
   sendOrderCancelledEmail,
@@ -1298,59 +1299,77 @@ const persistOrderWithStockAndEmail = async ({
       .slice(-3)}`;
   }
 
-  const created = await Order.create({
-    orderNumber,
-    user: pricing.sessionUserId,
-    customerName: pricing.cleanName,
-    customerPhone: pricing.cleanPhone,
-    customerEmail: pricing.cleanEmail,
-    fulfillmentMode: pricing.fulfillmentMode,
-    pickupBranch: String(body.pickupBranch || "").trim(),
-    pickupBranchLabel: String(body.pickupBranchLabel || "").trim(),
-    pickupSlot: String(body.pickupSlot || "").trim(),
-    pincode: pricing.cleanPincode,
-    landmark: pricing.cleanLandmark,
-    deliveryPlace: String(body.deliveryPlace || "").trim(),
-    deliveryZone: String(body.deliveryZone || "").trim(),
-    estimatedDelivery: String(body.estimatedDelivery || "").trim(),
-    address: pricing.cleanAddress,
-    orderNote: String(body.orderNote || "").trim(),
-    paymentMethod,
-    isPrepaidPayment: Boolean(pricing.isPrepaidPayment),
-    paymentStatus,
-    razorpayOrderId,
-    razorpayPaymentId,
-    razorpaySignature,
-    paidAt: paymentStatus === "Paid" ? new Date() : null,
-    upiId: String(body.upiId || "").trim(),
-    items: pricing.orderItemsPayload,
-    totalItems: pricing.computedItemsCount,
-    mrpTotal: pricing.mrpTotal,
-    itemDiscount: pricing.itemDiscount,
-    subtotal: pricing.subtotal,
-    couponCode: pricing.couponCode,
-    couponDiscount: pricing.couponDiscount,
-    prepaidDiscount: pricing.prepaidDiscount,
-    discountedSubtotal: pricing.discountedSubtotal,
-    totalSavings: pricing.totalSavings,
-    deliveryFee: pricing.deliveryFee,
-    totalAmount: pricing.totalAmount,
-    status: "Confirmed",
-    trackingNumber:
-      pricing.fulfillmentMode === "pickup"
-        ? ""
-        : String(body.trackingNumber || body.trackingNo || "").trim(),
-    courierPartner:
-      pricing.fulfillmentMode === "pickup"
-        ? ""
-        : String(
-            body.courierPartner || body.courierName || body.courier || ""
-          ).trim(),
-    shippedAt: null,
-    deliveredAt: null,
-    cancelledAt: null,
-    invoiceSentAt: null,
-  });
+  let created;
+  try {
+    created = await Order.create({
+      orderNumber,
+      user: pricing.sessionUserId,
+      customerName: pricing.cleanName,
+      customerPhone: pricing.cleanPhone,
+      customerEmail: pricing.cleanEmail,
+      fulfillmentMode: pricing.fulfillmentMode,
+      pickupBranch: String(body.pickupBranch || "").trim(),
+      pickupBranchLabel: String(body.pickupBranchLabel || "").trim(),
+      pickupSlot: String(body.pickupSlot || "").trim(),
+      pincode: pricing.cleanPincode,
+      landmark: pricing.cleanLandmark,
+      deliveryPlace: String(body.deliveryPlace || "").trim(),
+      deliveryZone: String(body.deliveryZone || "").trim(),
+      estimatedDelivery: String(body.estimatedDelivery || "").trim(),
+      address: pricing.cleanAddress,
+      orderNote: String(body.orderNote || "").trim(),
+      paymentMethod,
+      isPrepaidPayment: Boolean(pricing.isPrepaidPayment),
+      paymentStatus,
+      razorpayOrderId,
+      razorpayPaymentId,
+      razorpaySignature,
+      paidAt: paymentStatus === "Paid" ? new Date() : null,
+      upiId: String(body.upiId || "").trim(),
+      items: pricing.orderItemsPayload,
+      totalItems: pricing.computedItemsCount,
+      mrpTotal: pricing.mrpTotal,
+      itemDiscount: pricing.itemDiscount,
+      subtotal: pricing.subtotal,
+      couponCode: pricing.couponCode,
+      couponDiscount: pricing.couponDiscount,
+      prepaidDiscount: pricing.prepaidDiscount,
+      discountedSubtotal: pricing.discountedSubtotal,
+      totalSavings: pricing.totalSavings,
+      deliveryFee: pricing.deliveryFee,
+      totalAmount: pricing.totalAmount,
+      status: "Confirmed",
+      trackingNumber:
+        pricing.fulfillmentMode === "pickup"
+          ? ""
+          : String(body.trackingNumber || body.trackingNo || "").trim(),
+      courierPartner:
+        pricing.fulfillmentMode === "pickup"
+          ? ""
+          : String(
+              body.courierPartner || body.courierName || body.courier || ""
+            ).trim(),
+      shippedAt: null,
+      deliveredAt: null,
+      cancelledAt: null,
+      invoiceSentAt: null,
+    });
+  } catch (createErr) {
+    try {
+      await restoreStockForOrder({ items: pricing.orderItemsPayload });
+    } catch (rollbackErr) {
+      console.error("Order.create stock rollback failed:", rollbackErr);
+    }
+    throw createErr;
+  }
+
+  if (pricing.sessionUserId) {
+    try {
+      await Cart.deleteOne({ user: pricing.sessionUserId });
+    } catch (cartErr) {
+      console.error("Failed to clear user cart after order:", cartErr);
+    }
+  }
 
   if (pricing.cleanEmail) {
     try {
