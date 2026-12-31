@@ -145,8 +145,8 @@ const resolvePrepaidConfig = (line, catalogList = []) => {
       ? line.prepaidDiscount
       : matchedCatalog?.prepaidDiscount &&
         typeof matchedCatalog.prepaidDiscount === "object"
-      ? matchedCatalog.prepaidDiscount
-      : null;
+        ? matchedCatalog.prepaidDiscount
+        : null;
 
   if (!raw || !raw.enabled) return null;
 
@@ -666,8 +666,8 @@ const Cart = ({
         Array.isArray(line?.coupons) && line.coupons.length > 0
           ? line.coupons
           : Array.isArray(matchedCatalog?.coupons)
-          ? matchedCatalog.coupons
-          : [];
+            ? matchedCatalog.coupons
+            : [];
 
       for (const c of rawCoupons) {
         if (!c || typeof c !== "object" || c.isActive === false) continue;
@@ -767,9 +767,9 @@ const Cart = ({
       const share = isLast
         ? remainingDiscount
         : Math.min(
-            line._lineTotal,
-            Math.round((line._lineTotal / subtotal) * safeCouponDiscount)
-          );
+          line._lineTotal,
+          Math.round((line._lineTotal / subtotal) * safeCouponDiscount)
+        );
       remainingDiscount = Math.max(0, remainingDiscount - share);
 
       const effectiveLineTotal = Math.max(0, line._lineTotal - share);
@@ -820,8 +820,7 @@ const Cart = ({
     if (!onUpdateQty) return;
     if (line._maxStock !== null && line._qty >= line._maxStock) {
       setErrorMsg(
-        `Only ${line._maxStock} ${
-          line._maxStock === 1 ? "unit is" : "units are"
+        `Only ${line._maxStock} ${line._maxStock === 1 ? "unit is" : "units are"
         } available in stock for "${line.title}".`
       );
       return;
@@ -1001,14 +1000,14 @@ const Cart = ({
     const finalOrder =
       savedBackendOrder && typeof savedBackendOrder === "object"
         ? {
-            ...fallbackPayload,
-            ...savedBackendOrder,
-            id:
-              savedBackendOrder.orderNumber ||
-              savedBackendOrder.id ||
-              savedBackendOrder._id ||
-              fallbackPayload.id,
-          }
+          ...fallbackPayload,
+          ...savedBackendOrder,
+          id:
+            savedBackendOrder.orderNumber ||
+            savedBackendOrder.id ||
+            savedBackendOrder._id ||
+            fallbackPayload.id,
+        }
         : fallbackPayload;
 
     onPlaceOrder && onPlaceOrder(finalOrder);
@@ -1036,8 +1035,8 @@ const Cart = ({
 
     setErrorMsg(
       err?.response?.data?.message ||
-        err?.message ||
-        "Failed to place order. Please try again."
+      err?.message ||
+      "Failed to place order. Please try again."
     );
   };
 
@@ -1073,7 +1072,7 @@ const Cart = ({
     if (!keyId || !rzpOrder?.id) {
       setErrorMsg(
         orderResponseData?.message ||
-          "Razorpay order could not be initialized. Please try again."
+        "Razorpay order could not be initialized. Please try again."
       );
       setSubmittingOrder(false);
       return;
@@ -1092,9 +1091,8 @@ const Cart = ({
       amount: rzpOrder.amount,
       currency: rzpOrder.currency || "INR",
       name: "ZD Mobile Store",
-      description: `Order ${baseOrderPayload.id} (${totalItems} ${
-        totalItems === 1 ? "item" : "items"
-      })`,
+      description: `Order ${baseOrderPayload.id} (${totalItems} ${totalItems === 1 ? "item" : "items"
+        })`,
       order_id: rzpOrder.id,
       prefill,
       notes: {
@@ -1154,8 +1152,8 @@ const Cart = ({
       paymentHandled = true;
       setErrorMsg(
         resp?.error?.description ||
-          resp?.error?.reason ||
-          "Payment failed. Please try another method or try again."
+        resp?.error?.reason ||
+        "Payment failed. Please try another method or try again."
       );
       setSubmittingOrder(false);
     });
@@ -1168,9 +1166,9 @@ const Cart = ({
     const isPrepaid = isPrepaidPaymentOption(paymentMeta);
     const appliedPrepaidDiscount = isPrepaid
       ? Math.min(
-          Math.max(0, subtotal - safeCouponDiscount),
-          potentialPrepaidDiscount
-        )
+        Math.max(0, subtotal - safeCouponDiscount),
+        potentialPrepaidDiscount
+      )
       : 0;
     const nextDiscountedSubtotal = Math.max(
       0,
@@ -1218,8 +1216,8 @@ const Cart = ({
         fulfillmentMode === "delivery"
           ? deliveryEstimate.pin
           : String(pincode || DEFAULT_PINCODE)
-              .replace(/\D/g, "")
-              .slice(0, 6),
+            .replace(/\D/g, "")
+            .slice(0, 6),
       landmark: fulfillmentMode === "delivery" ? trimmedLandmark : "",
       deliveryPlace:
         fulfillmentMode === "delivery" ? deliveryEstimate.place : "",
@@ -1291,8 +1289,7 @@ const Cart = ({
     );
     if (overStockLine) {
       setErrorMsg(
-        `Only ${overStockLine._maxStock} ${
-          overStockLine._maxStock === 1 ? "unit is" : "units are"
+        `Only ${overStockLine._maxStock} ${overStockLine._maxStock === 1 ? "unit is" : "units are"
         } available for "${overStockLine.title}". Please reduce the quantity.`
       );
       setActiveStep(1);
@@ -1399,30 +1396,25 @@ const Cart = ({
       <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8 space-y-4">
         {hasPrepaidOfferInCart && (
           <div className="bg-gradient-to-r from-[#131921] via-slate-900 to-[#131921] text-white rounded-xl border border-slate-800 px-3.5 py-2.5 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div className="flex items-start sm:items-center gap-2 min-w-0">
-              <span className="w-6 h-6 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
-                <Sparkles className="w-3.5 h-3.5" />
+            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
+                <Sparkles className="w-4 h-4" />
               </span>
               <div className="min-w-0 text-xs">
-                <p className="font-extrabold text-white">
-                  Save ₹{potentialPrepaidDiscount.toLocaleString("en-IN")} on UPI /
-                  Card / NetBanking
+                <p className="font-bold text-white">
+                  Get ₹{potentialPrepaidDiscount.toLocaleString("en-IN")} instant off on
+                  prepaid orders
                 </p>
-                <p className="text-[11px] text-slate-300 truncate">
-                  Eligible:{" "}
-                  {prepaidEligibleLines
-                    .map(
-                      (l) =>
-                        `${l.title || l.name} (-₹${Number(
-                          l._prepaidLineDiscount || 0
-                        ).toLocaleString("en-IN")})`
-                    )
-                    .join(" • ")}
+                <p className="text-[11px] text-slate-300 truncate mt-0.5">
+                  Pay via UPI, Card, or NetBanking at checkout •{" "}
+                  {prepaidEligibleLines.length === 1
+                    ? `Applied on: ${prepaidEligibleLines[0].title || prepaidEligibleLines[0].name}`
+                    : `${prepaidEligibleLines.length} items eligible`}
                 </p>
               </div>
             </div>
-            <span className="text-[10px] font-bold text-amber-300 bg-amber-500/10 border border-amber-400/30 rounded-md px-2 py-0.5 self-start sm:self-center shrink-0">
-              COD: ₹0 prepaid off
+            <span className="text-[10px] font-bold uppercase tracking-wide text-amber-300 bg-amber-500/15 border border-amber-400/30 rounded-md px-2.5 py-1 self-start sm:self-center shrink-0">
+              Prepaid Only
             </span>
           </div>
         )}
@@ -1465,13 +1457,12 @@ const Cart = ({
                   key={item.step}
                   type="button"
                   onClick={() => goToStep(item.step)}
-                  className={`py-2 px-3 rounded-lg text-xs font-extrabold border text-center transition cursor-pointer ${
-                    isCurrent
+                  className={`py-2 px-3 rounded-lg text-xs font-extrabold border text-center transition cursor-pointer ${isCurrent
                       ? "bg-orange-500 text-white border-orange-500 shadow-2xs"
                       : isDone
-                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                      : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100"
-                  }`}
+                        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                        : "bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100"
+                    }`}
                 >
                   {item.step}. {item.label}
                 </button>
@@ -1555,13 +1546,12 @@ const Cart = ({
                         )}
                         {line._maxStock !== null && (
                           <span
-                            className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                              line._maxStock <= 0
+                            className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${line._maxStock <= 0
                                 ? "text-red-700 bg-red-50 border border-red-200"
                                 : line._maxStock <= 3
-                                ? "text-amber-700 bg-amber-50 border border-amber-200"
-                                : "text-emerald-700 bg-emerald-50 border border-emerald-200"
-                            }`}
+                                  ? "text-amber-700 bg-amber-50 border border-amber-200"
+                                  : "text-emerald-700 bg-emerald-50 border border-emerald-200"
+                              }`}
                           >
                             {line._maxStock <= 0
                               ? "Out of Stock"
@@ -1680,11 +1670,10 @@ const Cart = ({
                           <button
                             type="button"
                             onClick={() => handleQuickAdd(addon)}
-                            className={`mt-1.5 w-full text-[11px] font-bold py-1 rounded-md inline-flex items-center justify-center gap-1 cursor-pointer ${
-                              addedId === addon._id
+                            className={`mt-1.5 w-full text-[11px] font-bold py-1 rounded-md inline-flex items-center justify-center gap-1 cursor-pointer ${addedId === addon._id
                                 ? "bg-emerald-600 text-white"
                                 : "bg-orange-500 hover:bg-orange-600 text-white"
-                            }`}
+                              }`}
                           >
                             <ShoppingCart className="w-3 h-3" />
                             {addedId === addon._id ? "Added" : "Add"}
@@ -1810,16 +1799,15 @@ const Cart = ({
                             meetsMin
                               ? `Apply ${c.code} (${label})`
                               : `Min order ₹${c.minOrderValue.toLocaleString(
-                                  "en-IN"
-                                )} required`
+                                "en-IN"
+                              )} required`
                           }
-                          className={`text-[10px] px-2 py-0.5 rounded font-extrabold transition ${
-                            isApplied
+                          className={`text-[10px] px-2 py-0.5 rounded font-extrabold transition ${isApplied
                               ? "bg-orange-500 text-white cursor-pointer"
                               : meetsMin
-                              ? "bg-orange-100 text-orange-800 hover:bg-orange-200 cursor-pointer"
-                              : "bg-gray-200/80 text-gray-500 cursor-not-allowed"
-                          }`}
+                                ? "bg-orange-100 text-orange-800 hover:bg-orange-200 cursor-pointer"
+                                : "bg-gray-200/80 text-gray-500 cursor-not-allowed"
+                            }`}
                         >
                           {c.code} ({label})
                         </button>
@@ -1958,22 +1946,20 @@ const Cart = ({
               <button
                 type="button"
                 onClick={() => setFulfillmentMode("pickup")}
-                className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                  fulfillmentMode === "pickup"
+                className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${fulfillmentMode === "pickup"
                     ? "border-orange-500 bg-orange-50 text-orange-800 shadow-2xs"
                     : "border-gray-200 text-gray-700 hover:bg-gray-50"
-                }`}
+                  }`}
               >
                 <Store className="w-3.5 h-3.5" /> Store Pickup
               </button>
               <button
                 type="button"
                 onClick={() => setFulfillmentMode("delivery")}
-                className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${
-                  fulfillmentMode === "delivery"
+                className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition ${fulfillmentMode === "delivery"
                     ? "border-orange-500 bg-orange-50 text-orange-800 shadow-2xs"
                     : "border-gray-200 text-gray-700 hover:bg-gray-50"
-                }`}
+                  }`}
               >
                 <Truck className="w-3.5 h-3.5" /> Delivery
               </button>
@@ -2171,9 +2157,8 @@ const Cart = ({
                 <p className="font-bold text-gray-900 truncate">
                   {fulfillmentMode === "pickup"
                     ? `${selectedBranchObj.shortLabel} • ${pickupSlot}`
-                    : `${address || "Address pending"}${
-                        landmark ? ` • ${landmark}` : ""
-                      } (${pincode})`}
+                    : `${address || "Address pending"}${landmark ? ` • ${landmark}` : ""
+                    } (${pincode})`}
                 </p>
               </div>
               <span className="font-black text-orange-600 tabular-nums shrink-0 text-sm">
@@ -2183,20 +2168,19 @@ const Cart = ({
 
             {hasPrepaidOfferInCart && (
               <div
-                className={`rounded-xl border p-3 text-xs flex items-center justify-between gap-2 ${
-                  isPrepaidSelected
+                className={`rounded-xl border p-3 text-xs flex items-center justify-between gap-2 ${isPrepaidSelected
                     ? "bg-emerald-50 border-emerald-200 text-emerald-900"
                     : "bg-amber-50 border-amber-200 text-amber-900"
-                }`}
+                  }`}
               >
                 <span className="font-bold">
                   {isPrepaidSelected
                     ? `Prepaid Discount Applied: -₹${activePrepaidDiscount.toLocaleString(
-                        "en-IN"
-                      )}`
+                      "en-IN"
+                    )}`
                     : `COD selected: Prepaid discount ₹0. Switch to UPI/Card/NetBanking to save ₹${potentialPrepaidDiscount.toLocaleString(
-                        "en-IN"
-                      )}.`}
+                      "en-IN"
+                    )}.`}
                 </span>
                 {!isPrepaidSelected && (
                   <button
@@ -2258,13 +2242,12 @@ const Cart = ({
                       }
                       setPaymentMethod(option.id);
                     }}
-                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition select-none ${
-                      disabled
+                    className={`flex items-start gap-2.5 p-2.5 rounded-xl border transition select-none ${disabled
                         ? "border-gray-200 bg-gray-100/90 opacity-55 cursor-not-allowed pointer-events-none"
                         : active
-                        ? "border-orange-500 bg-orange-50/70 shadow-2xs cursor-pointer"
-                        : "border-gray-200 hover:bg-gray-50 cursor-pointer"
-                    }`}
+                          ? "border-orange-500 bg-orange-50/70 shadow-2xs cursor-pointer"
+                          : "border-gray-200 hover:bg-gray-50 cursor-pointer"
+                      }`}
                   >
                     <input
                       type="radio"
@@ -2282,9 +2265,8 @@ const Cart = ({
                           {option.title}
                         </span>
                         <Icon
-                          className={`w-4 h-4 shrink-0 ${
-                            active ? "text-orange-600" : "text-gray-500"
-                          }`}
+                          className={`w-4 h-4 shrink-0 ${active ? "text-orange-600" : "text-gray-500"
+                            }`}
                         />
                       </div>
                       <p className="text-[11px] text-gray-500 leading-snug mt-0.5">
@@ -2322,8 +2304,8 @@ const Cart = ({
                     ? "Opening Razorpay..."
                     : "Placing Order..."
                   : selectedPaymentMeta.isOnlineRazorpay
-                  ? `Pay with Razorpay • ₹${grandTotal.toLocaleString("en-IN")}`
-                  : `Place Order • ₹${grandTotal.toLocaleString("en-IN")}`}
+                    ? `Pay with Razorpay • ₹${grandTotal.toLocaleString("en-IN")}`
+                    : `Place Order • ₹${grandTotal.toLocaleString("en-IN")}`}
               </button>
             </div>
           </form>
