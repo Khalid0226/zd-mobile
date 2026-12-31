@@ -11,6 +11,62 @@ const toSafeNumber = (val, fallback = 0) => {
   return Number.isFinite(num) ? num : fallback;
 };
 
+const getEffectiveStock = (product) => {
+  if (!product) return 0;
+
+  if (Array.isArray(product.smellVariants) && product.smellVariants.length > 0) {
+    return product.smellVariants.reduce((sum, sv) => {
+      if (Array.isArray(sv?.volumeOptions) && sv.volumeOptions.length > 0) {
+        return (
+          sum +
+          sv.volumeOptions.reduce(
+            (vSum, v) => vSum + Math.max(0, toSafeNumber(v?.stock, 0)),
+            0
+          )
+        );
+      }
+      return sum + Math.max(0, toSafeNumber(sv?.stock, 0));
+    }, 0);
+  }
+
+  if (Array.isArray(product.colorOptions) && product.colorOptions.length > 0) {
+    const hasColorStock = product.colorOptions.some(
+      (c) =>
+        (c?.stock !== undefined && c?.stock !== null) ||
+        (Array.isArray(c?.ramRomOptions) && c.ramRomOptions.length > 0)
+    );
+    if (hasColorStock) {
+      return product.colorOptions.reduce((sum, c) => {
+        if (Array.isArray(c?.ramRomOptions) && c.ramRomOptions.length > 0) {
+          return (
+            sum +
+            c.ramRomOptions.reduce(
+              (rSum, r) => rSum + Math.max(0, toSafeNumber(r?.stock, 0)),
+              0
+            )
+          );
+        }
+        return sum + Math.max(0, toSafeNumber(c?.stock, 0));
+      }, 0);
+    }
+  }
+
+  if (Array.isArray(product.variants) && product.variants.length > 0) {
+    const hasVariantStock = product.variants.some(
+      (v) => v?.stock !== undefined && v?.stock !== null
+    );
+    if (hasVariantStock) {
+      return product.variants.reduce(
+        (sum, v) => sum + Math.max(0, toSafeNumber(v?.stock, 0)),
+        0
+      );
+    }
+  }
+
+  if (product.inStock === false) return 0;
+  return Math.max(0, toSafeNumber(product.stock, 0));
+};
+
 const ProductCard = ({ product, onAddToCart }) => {
   if (!product) return null;
 
@@ -48,6 +104,9 @@ const ProductCard = ({ product, onAddToCart }) => {
     toSafeNumber(product.reviewCount ?? product.reviewsCount ?? product.reviews, 0)
   );
 
+  const effectiveStock = getEffectiveStock(product);
+  const isOutOfStock = effectiveStock <= 0;
+
   const normalizedProduct = {
     ...product,
     _id: productId,
@@ -57,6 +116,7 @@ const ProductCard = ({ product, onAddToCart }) => {
     price: sellingPrice,
     sellingPrice,
     mrp: mrp || sellingPrice,
+    stock: effectiveStock,
   };
 
   return (
@@ -71,12 +131,19 @@ const ProductCard = ({ product, onAddToCart }) => {
             -{discountPercent}% OFF
           </span>
         )}
+        {isOutOfStock && (
+          <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-sm z-10 uppercase">
+            Out of Stock
+          </span>
+        )}
         <div className="aspect-square w-full overflow-hidden flex items-center justify-center">
           {imageSrc ? (
             <img
               src={imageSrc}
               alt={title}
-              className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300"
+              className={`w-full h-full object-contain transition-transform duration-300 ${
+                isOutOfStock ? "opacity-70" : "group-hover:scale-105"
+              }`}
             />
           ) : (
             <span className="text-[11px] font-bold text-gray-400">
@@ -144,18 +211,35 @@ const ProductCard = ({ product, onAddToCart }) => {
             )}
           </div>
 
-          <p className="text-[11px] text-emerald-700 font-medium flex items-center gap-1 mt-1 whitespace-nowrap">
-            <Store className="w-3 h-3 shrink-0" /> Free Gomtipur Store Pickup
+          <p
+            className={`text-[11px] font-medium flex items-center gap-1 mt-1 whitespace-nowrap ${
+              isOutOfStock ? "text-red-600" : "text-emerald-700"
+            }`}
+          >
+            <Store className="w-3 h-3 shrink-0" />
+            {isOutOfStock
+              ? "Currently Out of Stock"
+              : "Free Gomtipur Store Pickup"}
           </p>
 
-          <button
-            type="button"
-            onClick={() => onAddToCart && onAddToCart(normalizedProduct)}
-            className="mt-3 w-full bg-orange-500 hover:bg-orange-600 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold py-2 px-3 rounded-full flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
-          >
-            <ShoppingCart className="w-4 h-4" />
-            Add to Cart
-          </button>
+          {isOutOfStock ? (
+            <button
+              type="button"
+              disabled
+              className="mt-3 w-full bg-gray-200 text-gray-600 text-xs sm:text-sm font-semibold py-2 px-3 rounded-full flex items-center justify-center gap-1.5 cursor-not-allowed"
+            >
+              Out of Stock
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onAddToCart && onAddToCart(normalizedProduct, 1)}
+              className="mt-3 w-full bg-orange-500 hover:bg-orange-600 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold py-2 px-3 rounded-full flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              Add to Cart
+            </button>
+          )}
         </div>
       </div>
     </div>
