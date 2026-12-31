@@ -32,7 +32,11 @@ const getItemPrice = (item) =>
 const getVariantKeyPart = (item) => {
   const parts = [
     item?.variant || item?.storage || item?.ram || item?.selectedVariant,
-    item?.color || item?.colour || item?.selectedColor,
+    item?.color ||
+      item?.colour ||
+      item?.selectedColor ||
+      item?.smellVariant ||
+      item?.volumeLabel,
   ]
     .map((v) => (typeof v === "string" ? v.trim().toLowerCase() : ""))
     .filter(Boolean);
@@ -40,9 +44,9 @@ const getVariantKeyPart = (item) => {
 };
 
 const getCartLineKey = (item) => {
-  if (item?._lineKey) return String(item._lineKey);
-  if (item?.lineKey) return String(item.lineKey);
-  const id = String(item?.productId || item?._id || "");
+  if (item?._lineKey) return String(item._lineKey).trim();
+  if (item?.lineKey) return String(item.lineKey).trim();
+  const id = String(item?.productId || item?._id || "").trim();
   const variant = getVariantKeyPart(item);
   const price = getItemPrice(item);
   return `${id}__${variant}__${price}`;
@@ -111,7 +115,7 @@ const mergeCartLists = (primary = [], secondary = []) => {
     if (map.has(lineKey)) {
       const existing = map.get(lineKey);
       const itemMax = getItemMaxStock(existing) ?? maxStock;
-      const combined = Number(existing.qty || 1) + qty;
+      const combined = Math.max(Number(existing.qty || 1), qty);
       const capped = itemMax !== null ? Math.min(itemMax, combined) : combined;
       map.set(lineKey, {
         ...existing,
@@ -202,11 +206,11 @@ const AppContent = () => {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const syncedUserIdRef = useRef("");
   const cartRef = useRef([]);
+  const cartMutationSeqRef = useRef(0);
 
   const [cart, setCart] = useState([]);
   cartRef.current = cart;
 
-  // Orders hamesha backend API (/orders/my) aur React state se sync honge (localStorage mein nahi)
   const [orders, setOrders] = useState([]);
 
   const syncMyOrders = useCallback(async () => {
@@ -225,24 +229,42 @@ const AppContent = () => {
     }
   }, []);
 
-  const persistCartToServer = useCallback(async (action, payload, currentUser) => {
-    const uid = String(currentUser?._id || currentUser?.id || "").trim();
-    if (!uid) return null;
+  const persistCartToServer = useCallback(
+    async (action, payload, currentUser, mutationSeq) => {
+      const uid = String(currentUser?._id || currentUser?.id || "").trim();
+      if (!uid) return null;
 
-    try {
-      if (action === "clear") {
-        const { data } = await api.delete("/cart");
-        return normalizeCartItems(data?.items || data?.cart?.items || []);
+      try {
+        if (action === "clear") {
+          const { data } = await api.delete("/cart");
+          return {
+            seq: mutationSeq,
+            items: normalizeCartItems(data?.items || data?.cart?.items || []),
+          };
+        }
+        if (action === "remove") {
+          const { data } = await api.delete("/cart/item", { data: payload });
+          return {
+            seq: mutationSeq,
+            items: normalizeCartItems(data?.items || data?.cart?.items || []),
+          };
+        }
+        const { data } = await api.put("/cart/item", payload);
+        return {
+          seq: mutationSeq,
+          items: normalizeCartItems(data?.items || data?.cart?.items || []),
+        };
+      } catch {
+        return null;
       }
-      if (action === "remove") {
-        const { data } = await api.delete("/cart/item", { data: payload });
-        return normalizeCartItems(data?.items || data?.cart?.items || []);
-      }
-      const { data } = await api.put("/cart/item", payload);
-      return normalizeCartItems(data?.items || data?.cart?.items || []);
-    } catch {
-      return null;
-    }
+    },
+    []
+  );
+
+  const applyServerItemsIfLatest = useCallback((result) => {
+    if (!result || !Array.isArray(result.items)) return;
+    if (result.seq !== cartMutationSeqRef.current) return;
+    setCart(result.items);
   }, []);
 
   const syncServerCart = useCallback(
@@ -252,6 +274,7 @@ const AppContent = () => {
 
       clearLegacyCartKeys(currentUser);
       const localPending = Array.isArray(pendingItems) ? pendingItems : [];
+      const seq = ++cartMutationSeqRef.current;
 
       try {
         let serverItems = [];
@@ -269,10 +292,14 @@ const AppContent = () => {
           );
         }
 
-        setCart(serverItems);
+        if (seq === cartMutationSeqRef.current) {
+          setCart(serverItems);
+        }
         return serverItems;
       } catch {
-        setCart(localPending);
+        if (seq === cartMutationSeqRef.current) {
+          setCart(localPending);
+        }
         return localPending;
       }
     },
@@ -304,7 +331,6 @@ const AppContent = () => {
     restoreSessionUser(true);
   }, [restoreSessionUser]);
 
-  // User login/session restore hone par server cart load + merge karo
   useEffect(() => {
     if (checkingAuth) return;
 
@@ -339,91 +365,93 @@ const AppContent = () => {
       return;
     }
 
-    let itemToSync = null;
+    const currentList = Array.isArray(cartRef.current) ? cartRef.current : [];
+    const existing = currentList.find(
+      (item) => getCartLineKey(item) === lineKey
+    );
 
-    setCart((prev) => {
-      const exists = prev.some((item) => getCartLineKey(item) === lineKey);
-      if (exists) {
-        return prev.map((item) => {
-          if (getCartLineKey(item) !== lineKey) return item;
-          const itemMax = getItemMaxStock(item) ?? maxStock;
-          const combinedQty = Number(item.qty || 1) + addQty;
-          const cappedQty =
-            itemMax !== null ? Math.min(itemMax, combinedQty) : combinedQty;
-          const updated = {
-            ...item,
-            productId: String(
-              item?.productId || item?._id || product?._id || ""
-            ),
-            stock: itemMax !== null ? itemMax : item.stock,
-            _lineKey: lineKey,
-            qty: cappedQty,
-          };
-          itemToSync = updated;
-          return updated;
-        });
-      }
+    let itemToSync;
+    let nextCart;
 
+    if (existing) {
+      const itemMax = getItemMaxStock(existing) ?? maxStock;
+      const combinedQty = Number(existing.qty || 1) + addQty;
+      const cappedQty =
+        itemMax !== null ? Math.min(itemMax, combinedQty) : combinedQty;
+      itemToSync = {
+        ...existing,
+        productId: String(
+          existing?.productId || existing?._id || product?._id || ""
+        ),
+        stock: itemMax !== null ? itemMax : existing.stock,
+        _lineKey: lineKey,
+        qty: cappedQty,
+      };
+      nextCart = currentList.map((item) =>
+        getCartLineKey(item) === lineKey ? itemToSync : item
+      );
+    } else {
       const initialQty =
         maxStock !== null ? Math.min(maxStock, addQty) : addQty;
-      const created = {
+      itemToSync = {
         ...product,
         productId: String(product?.productId || product?._id || ""),
         _lineKey: lineKey,
         qty: Math.max(1, initialQty),
       };
-      itemToSync = created;
-      return [...prev, created];
-    });
+      nextCart = [...currentList, itemToSync];
+    }
 
-    if (itemToSync && (user?._id || user?.id)) {
+    const seq = ++cartMutationSeqRef.current;
+    cartRef.current = nextCart;
+    setCart(nextCart);
+
+    if (user?._id || user?.id) {
       persistCartToServer(
         "upsert",
         { lineKey, item: itemToSync, qty: itemToSync.qty },
-        user
-      ).then((serverItems) => {
-        if (Array.isArray(serverItems)) {
-          setCart(serverItems);
-        }
-      });
+        user,
+        seq
+      ).then(applyServerItemsIfLatest);
     }
   };
 
   const handleUpdateQty = (targetKey, nextQty) => {
+    const currentList = Array.isArray(cartRef.current) ? cartRef.current : [];
+    const seq = ++cartMutationSeqRef.current;
+
     if (nextQty <= 0) {
-      setCart((prev) =>
-        prev.filter(
-          (item) => getCartLineKey(item) !== targetKey && item._id !== targetKey
-        )
+      const filtered = currentList.filter(
+        (item) => getCartLineKey(item) !== targetKey && item._id !== targetKey
       );
+      cartRef.current = filtered;
+      setCart(filtered);
+
       if (user?._id || user?.id) {
-        persistCartToServer("remove", { lineKey: targetKey }, user).then(
-          (serverItems) => {
-            if (Array.isArray(serverItems)) {
-              setCart(serverItems);
-            }
-          }
+        persistCartToServer("remove", { lineKey: targetKey }, user, seq).then(
+          applyServerItemsIfLatest
         );
       }
       return;
     }
 
     let updatedItem = null;
-    setCart((prev) =>
-      prev.map((item) => {
-        const lineKey = getCartLineKey(item);
-        if (lineKey !== targetKey && item._id !== targetKey) {
-          return item;
-        }
-        const maxStock = getItemMaxStock(item);
-        const safeQty =
-          maxStock !== null && maxStock > 0
-            ? Math.min(maxStock, Math.max(1, nextQty))
-            : Math.max(1, nextQty);
-        updatedItem = { ...item, _lineKey: lineKey, qty: safeQty };
-        return updatedItem;
-      })
-    );
+    const nextCart = currentList.map((item) => {
+      const lineKey = getCartLineKey(item);
+      if (lineKey !== targetKey && item._id !== targetKey) {
+        return item;
+      }
+      const maxStock = getItemMaxStock(item);
+      const safeQty =
+        maxStock !== null && maxStock > 0
+          ? Math.min(maxStock, Math.max(1, nextQty))
+          : Math.max(1, nextQty);
+      updatedItem = { ...item, _lineKey: lineKey, qty: safeQty };
+      return updatedItem;
+    });
+
+    cartRef.current = nextCart;
+    setCart(nextCart);
 
     if (user?._id || user?.id) {
       persistCartToServer(
@@ -433,37 +461,35 @@ const AppContent = () => {
           item: updatedItem,
           qty: updatedItem?.qty ?? nextQty,
         },
-        user
-      ).then((serverItems) => {
-        if (Array.isArray(serverItems)) {
-          setCart(serverItems);
-        }
-      });
+        user,
+        seq
+      ).then(applyServerItemsIfLatest);
     }
   };
 
   const handleRemoveItem = (targetKey) => {
-    setCart((prev) =>
-      prev.filter(
-        (item) => getCartLineKey(item) !== targetKey && item._id !== targetKey
-      )
+    const currentList = Array.isArray(cartRef.current) ? cartRef.current : [];
+    const filtered = currentList.filter(
+      (item) => getCartLineKey(item) !== targetKey && item._id !== targetKey
     );
+    const seq = ++cartMutationSeqRef.current;
+    cartRef.current = filtered;
+    setCart(filtered);
+
     if (user?._id || user?.id) {
-      persistCartToServer("remove", { lineKey: targetKey }, user).then(
-        (serverItems) => {
-          if (Array.isArray(serverItems)) {
-            setCart(serverItems);
-          }
-        }
+      persistCartToServer("remove", { lineKey: targetKey }, user, seq).then(
+        applyServerItemsIfLatest
       );
     }
   };
 
   const handleClearCart = () => {
+    const seq = ++cartMutationSeqRef.current;
+    cartRef.current = [];
     setCart([]);
     clearLegacyCartKeys(user);
     if (user?._id || user?.id) {
-      persistCartToServer("clear", {}, user);
+      persistCartToServer("clear", {}, user, seq).then(applyServerItemsIfLatest);
     }
   };
 
@@ -485,6 +511,7 @@ const AppContent = () => {
     clearLegacyCartKeys(userData);
     if (uid) {
       const merged = mergeCartLists([], cartRef.current);
+      cartRef.current = merged;
       setCart(merged);
       syncedUserIdRef.current = uid;
       syncServerCart(userData, merged);
@@ -500,10 +527,12 @@ const AppContent = () => {
       // ignore logout network errors and clear client state
     } finally {
       clearLegacyCartKeys(user);
+      cartMutationSeqRef.current += 1;
       syncedUserIdRef.current = "";
       setStoredAuthToken("");
       setUser(null);
       setOrders([]);
+      cartRef.current = [];
       setCart([]);
       try {
         localStorage.removeItem("zd_orders");
