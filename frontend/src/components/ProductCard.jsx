@@ -97,7 +97,16 @@ const ProductCard = ({ product, onAddToCart }) => {
             state={{ product: normalizedProduct }}
             className="block mt-0.5"
           >
-            <h3 className="text-xs sm:text-sm font-medium text-gray-900 line-clamp-2 min-h-[2.45rem] sm:min-h-[2.75rem] hover:text-orange-600 transition leading-snug">
+            <h3
+              title={title}
+              style={{
+                display: "-webkit-box",
+                WebkitLineClamp: 2,
+                WebkitBoxOrient: "vertical",
+                overflow: "hidden",
+              }}
+              className="text-xs sm:text-sm font-medium text-gray-900 h-[2.45rem] sm:h-[2.75rem] hover:text-orange-600 transition leading-[1.225rem] sm:leading-[1.375rem] break-words"
+            >
               {title}
             </h3>
           </Link>
