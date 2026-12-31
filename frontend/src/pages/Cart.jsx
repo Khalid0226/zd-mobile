@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import {
   Trash2,
@@ -228,6 +228,8 @@ const getItemVariantLabel = (item) => {
     item?.gpu,
     item?.screen || item?.display,
     item?.color || item?.colour || item?.selectedColor,
+    item?.smellVariant,
+    item?.volumeLabel,
   ];
 
   const uniqueParts = [];
@@ -247,11 +249,22 @@ const getItemVariantLabel = (item) => {
   return uniqueParts.join(" • ");
 };
 
-const getCartLineKey = (item, idx = 0) => {
-  const baseId = String(
-    item?.lineKey || item?.productId || item?._id || `item_${idx}`
-  );
-  const variant = getItemVariantLabel(item).toLowerCase();
+const getCanonicalLineKey = (item, idx = 0) => {
+  if (item?._lineKey) return String(item._lineKey).trim();
+  if (item?.lineKey) return String(item.lineKey).trim();
+  const baseId = String(item?.productId || item?._id || `item_${idx}`).trim();
+  const variant = [
+    item?.variant || item?.storage || item?.ram || item?.selectedVariant || "",
+    item?.color ||
+      item?.colour ||
+      item?.selectedColor ||
+      item?.smellVariant ||
+      item?.volumeLabel ||
+      "",
+  ]
+    .map((s) => String(s || "").trim().toLowerCase())
+    .filter(Boolean)
+    .join("|");
   const price = getItemPrice(item);
   return `${baseId}__${variant}__${price}`;
 };
@@ -271,6 +284,36 @@ const resolveItemMaxStock = (item, catalogList = []) => {
   if (!hasStockField) return null;
 
   let stockLimit = Math.max(0, toNonNegInt(source.stock, 0));
+
+  const smellName = String(
+    item?.smellVariant || item?.color || ""
+  )
+    .trim()
+    .toLowerCase();
+  const volumeLabel = String(
+    item?.volumeLabel || item?.variant || ""
+  )
+    .trim()
+    .toLowerCase();
+
+  if (smellName && Array.isArray(source?.smellVariants) && source.smellVariants.length > 0) {
+    const matchedSmell = source.smellVariants.find(
+      (sv) => String(sv?.name || "").trim().toLowerCase() === smellName
+    );
+    if (matchedSmell) {
+      if (Array.isArray(matchedSmell.volumeOptions) && matchedSmell.volumeOptions.length > 0) {
+        const matchedVol = matchedSmell.volumeOptions.find(
+          (v) => String(v?.label || "").trim().toLowerCase() === volumeLabel
+        );
+        if (matchedVol && matchedVol.stock !== undefined && matchedVol.stock !== null) {
+          return Math.max(0, toNonNegInt(matchedVol.stock, 0));
+        }
+      }
+      if (matchedSmell.stock !== undefined && matchedSmell.stock !== null) {
+        return Math.max(0, toNonNegInt(matchedSmell.stock, 0));
+      }
+    }
+  }
 
   const colorName = getItemColorValue(item).toLowerCase();
   const variantLabel = getItemRawVariantValue(item).toLowerCase();
@@ -511,10 +554,13 @@ const Cart = ({
   const [addedId, setAddedId] = useState(null);
   const [orderSuccess, setOrderSuccess] = useState(null);
   const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [pendingQtyKey, setPendingQtyKey] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [showLoginModal, setShowLoginModal] = useState(false);
   const [showPrepaidPromptModal, setShowPrepaidPromptModal] = useState(false);
   const [pendingCodSubmit, setPendingCodSubmit] = useState(false);
+
+  const qtyLockRef = useRef(new Set());
 
   const effectiveUser = isUserLoggedIn(user) ? user : sessionUser;
   const loggedIn = isUserLoggedIn(effectiveUser);
@@ -615,12 +661,11 @@ const Cart = ({
         const variantLabel = getItemVariantLabel(item);
         const rawVariantValue = getItemRawVariantValue(item);
         const colorValue = getItemColorValue(item);
-        const isPcLaptop = isPcOrLaptopItem(item);
-        const lineKey = getCartLineKey(item, idx);
+        const lineKey = getCanonicalLineKey(item, idx);
         const itemId = String(
           item?.productId || item?._id || item?.id || lineKey
         ).trim();
-        const actionId = item?.lineKey || item?._id || item?.productId || lineKey;
+        const actionId = lineKey;
         const lineTotal = unitPrice * qty;
         const prepaidCfg = resolvePrepaidConfig(
           { ...item, _itemId: itemId },
@@ -639,7 +684,7 @@ const Cart = ({
           _variantLabel: variantLabel,
           _rawVariantValue: rawVariantValue,
           _colorValue: colorValue,
-          _isPcLaptop: isPcLaptop,
+          _isPcLaptop: isPcOrLaptopItem(item),
           _maxStock: maxStock,
           _isOutOfStock: isOutOfStock,
           _qty: qty,
@@ -736,7 +781,6 @@ const Cart = ({
     [cartLines]
   );
 
-  // Prepaid discount only applies on Step 3 when a prepaid payment method is selected
   const activePrepaidDiscount = useMemo(() => {
     if (activeStep !== 3 || !isPrepaidSelected) return 0;
     const afterCoupon = Math.max(0, subtotal - safeCouponDiscount);
@@ -794,7 +838,6 @@ const Cart = ({
   const deliveryEstimate = getAllIndiaDeliveryEstimate(pincode);
   const itemDiscount = Math.max(0, mrpTotal - subtotal);
   const totalSavings = itemDiscount + safeCouponDiscount + activePrepaidDiscount;
-  // Always add pincode-based delivery charge in delivery mode
   const deliveryFee =
     fulfillmentMode === "pickup" ? 0 : deliveryEstimate.baseFee;
   const discountedSubtotal = Math.max(
@@ -803,7 +846,6 @@ const Cart = ({
   );
   const grandTotal = Math.max(0, discountedSubtotal + deliveryFee);
 
-  // Check COD against pre-prepaid total so switching to UPI doesn't bounce COD back to enabled
   const codEligibleTotal =
     Math.max(0, subtotal - safeCouponDiscount) + deliveryFee;
   const isCodTotalEligible = codEligibleTotal <= COD_MAX_ITEM_PRICE;
@@ -816,6 +858,22 @@ const Cart = ({
     }
   }, [isCodEligible, paymentMethod]);
 
+  const triggerQtyUpdate = async (line, nextQty) => {
+    if (!onUpdateQty) return;
+    const lockKey = line._actionId;
+    if (qtyLockRef.current.has(lockKey)) return;
+
+    qtyLockRef.current.add(lockKey);
+    setPendingQtyKey(lockKey);
+    setErrorMsg("");
+    try {
+      await Promise.resolve(onUpdateQty(lockKey, nextQty));
+    } finally {
+      qtyLockRef.current.delete(lockKey);
+      setPendingQtyKey((prev) => (prev === lockKey ? "" : prev));
+    }
+  };
+
   const handleIncreaseQty = (line) => {
     if (!onUpdateQty) return;
     if (line._maxStock !== null && line._qty >= line._maxStock) {
@@ -825,8 +883,12 @@ const Cart = ({
       );
       return;
     }
-    setErrorMsg("");
-    onUpdateQty(line._actionId, line._qty + 1);
+    triggerQtyUpdate(line, line._qty + 1);
+  };
+
+  const handleDecreaseQty = (line) => {
+    if (!onUpdateQty) return;
+    triggerQtyUpdate(line, line._qty - 1);
   };
 
   const quickAddons = useMemo(
@@ -981,14 +1043,14 @@ const Cart = ({
   const handleSaveLater = (line) => {
     const key = line._lineKey;
     setSavedItems((prev) =>
-      prev.some((s, i) => getCartLineKey(s, i) === key) ? prev : [line, ...prev]
+      prev.some((s, i) => getCanonicalLineKey(s, i) === key) ? prev : [line, ...prev]
     );
     onRemoveItem && onRemoveItem(line._actionId);
   };
 
   const handleMoveToCart = (savedItem, idx) => {
-    const key = getCartLineKey(savedItem, idx);
-    setSavedItems((prev) => prev.filter((s, i) => getCartLineKey(s, i) !== key));
+    const key = getCanonicalLineKey(savedItem, idx);
+    setSavedItems((prev) => prev.filter((s, i) => getCanonicalLineKey(s, i) !== key));
     const stockCap = resolveItemMaxStock(savedItem, catalogProducts);
     const desiredQty = Math.max(1, Number(savedItem?.qty || 1));
     const safeQty =
@@ -1504,8 +1566,9 @@ const Cart = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="lg:col-span-7 space-y-3">
               {cartLines.map((line) => {
+                const isBusy = pendingQtyKey === line._actionId;
                 const isIncDisabled =
-                  line._maxStock !== null && line._qty >= line._maxStock;
+                  isBusy || (line._maxStock !== null && line._qty >= line._maxStock);
 
                 return (
                   <div
@@ -1585,11 +1648,9 @@ const Cart = ({
                         <div className="inline-flex items-center border border-gray-300 rounded-lg">
                           <button
                             type="button"
-                            onClick={() =>
-                              onUpdateQty &&
-                              onUpdateQty(line._actionId, line._qty - 1)
-                            }
-                            className="p-1.5 hover:bg-gray-100 cursor-pointer"
+                            disabled={isBusy}
+                            onClick={() => handleDecreaseQty(line)}
+                            className="p-1.5 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                             aria-label="Decrease cart quantity"
                           >
                             <Minus className="w-3.5 h-3.5" />
@@ -1695,7 +1756,7 @@ const Cart = ({
                       const variantText = getItemVariantLabel(s);
                       return (
                         <div
-                          key={getCartLineKey(s, idx)}
+                          key={getCanonicalLineKey(s, idx)}
                           className="flex items-center justify-between border border-gray-200 rounded-lg p-2 text-xs"
                         >
                           <span className="font-bold text-gray-800 truncate pr-2">
