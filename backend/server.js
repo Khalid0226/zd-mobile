@@ -85,6 +85,8 @@ const corsOptions = {
     "X-Requested-With",
     "Cache-Control",
     "Pragma",
+    "Expires",
+    "If-Modified-Since",
   ],
   optionsSuccessStatus: 204,
 };
