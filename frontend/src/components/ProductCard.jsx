@@ -126,15 +126,22 @@ const ProductCard = ({ product, onAddToCart }) => {
         state={{ product: normalizedProduct }}
         className="relative block bg-gray-50 p-3 sm:p-4 shrink-0"
       >
-        {discountPercent > 0 && (
-          <span className="absolute top-2 left-2 bg-orange-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-sm z-10">
-            -{discountPercent}% OFF
-          </span>
-        )}
-        {isOutOfStock && (
-          <span className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-sm z-10 uppercase">
-            Out of Stock
-          </span>
+        {(discountPercent > 0 || isOutOfStock) && (
+          <div className="absolute top-2 inset-x-2 flex items-center justify-between gap-1 z-10 pointer-events-none">
+            {discountPercent > 0 ? (
+              <span className="bg-orange-600 text-white text-[10px] sm:text-[11px] font-bold px-1.5 sm:px-2 py-0.5 rounded-sm whitespace-nowrap">
+                -{discountPercent}% OFF
+              </span>
+            ) : (
+              <span />
+            )}
+
+            {isOutOfStock && (
+              <span className="bg-red-600 text-white text-[9px] sm:text-[10px] font-extrabold px-1.5 sm:px-2 py-0.5 rounded-sm uppercase whitespace-nowrap">
+                Out of Stock
+              </span>
+            )}
+          </div>
         )}
         <div className="aspect-square w-full overflow-hidden flex items-center justify-center">
           {imageSrc ? (
