@@ -35,11 +35,16 @@ const resolveItemFromDb = async (raw = {}) => {
   const smellVariant = String(raw.smellVariant || "").trim();
   const volumeLabel = String(raw.volumeLabel || "").trim();
   const variant = String(raw.variant || "").trim();
+  const explicitKey = String(raw.lineKey || raw._lineKey || "").trim();
 
   if (!prod) {
     const price = toNum(raw.price ?? raw.sellingPrice, 0);
+    const fallbackStock =
+      raw.stock === undefined || raw.stock === null || raw.stock === ""
+        ? null
+        : Math.max(0, Math.floor(toNum(raw.stock, 0)));
     return {
-      lineKey: buildLineKey(raw),
+      lineKey: explicitKey || buildLineKey(raw),
       productId: pid || "item",
       title: String(raw.title || "Store Item").trim(),
       brand: String(raw.brand || "ZD Store").trim(),
@@ -51,7 +56,7 @@ const resolveItemFromDb = async (raw = {}) => {
       image: String(raw.image || "").trim(),
       price,
       mrp: Math.max(price, toNum(raw.mrp, price)),
-      stock: raw.stock ?? null,
+      stock: fallbackStock,
       qty,
       prepaidDiscount: toNum(raw.prepaidDiscount, 0),
     };
@@ -59,7 +64,10 @@ const resolveItemFromDb = async (raw = {}) => {
 
   let price = toNum(prod.price, 0);
   let mrp = Math.max(price, toNum(prod.mrp, price));
-  let stock = toNum(prod.stock, 0);
+  let stock =
+    prod.stock === undefined || prod.stock === null || prod.stock === ""
+      ? null
+      : Math.max(0, Math.floor(toNum(prod.stock, 0)));
   let image = String(prod.image || raw.image || "").trim();
 
   // Perfume smellVariants -> volumeOptions match
@@ -81,9 +89,11 @@ const resolveItemFromDb = async (raw = {}) => {
       if (vol) {
         price = toNum(vol.price, price);
         mrp = Math.max(price, toNum(vol.mrp, mrp));
-        stock = toNum(vol.stock, stock);
-      } else {
-        stock = toNum(sv.stock, stock);
+        if (vol.stock !== undefined && vol.stock !== null && vol.stock !== "") {
+          stock = Math.max(0, Math.floor(toNum(vol.stock, 0)));
+        }
+      } else if (sv.stock !== undefined && sv.stock !== null && sv.stock !== "") {
+        stock = Math.max(0, Math.floor(toNum(sv.stock, 0)));
       }
     }
   } else if (Array.isArray(prod.colorOptions) && prod.colorOptions.length > 0) {
@@ -102,17 +112,19 @@ const resolveItemFromDb = async (raw = {}) => {
       if (ram) {
         price = toNum(ram.price, price);
         mrp = Math.max(price, toNum(ram.mrp, mrp));
-        stock = toNum(ram.stock, stock);
-      } else {
-        stock = toNum(col.stock, stock);
+        if (ram.stock !== undefined && ram.stock !== null && ram.stock !== "") {
+          stock = Math.max(0, Math.floor(toNum(ram.stock, 0)));
+        }
+      } else if (col.stock !== undefined && col.stock !== null && col.stock !== "") {
+        stock = Math.max(0, Math.floor(toNum(col.stock, 0)));
       }
     }
   }
 
-  const cappedQty = stock > 0 ? Math.min(qty, stock) : qty;
+  const cappedQty = stock !== null && stock > 0 ? Math.min(qty, stock) : qty;
 
   return {
-    lineKey: buildLineKey({ ...raw, productId: String(prod._id), price }),
+    lineKey: explicitKey || buildLineKey({ ...raw, productId: String(prod._id), price }),
     productId: String(prod._id),
     title: String(prod.title || raw.title || "Store Item").trim(),
     brand: String(prod.brand || "ZD Store").trim(),
@@ -151,18 +163,27 @@ export const mergeCart = async (req, res) => {
 
     const map = new Map();
     for (const existing of cart.items) {
-      map.set(existing.lineKey, existing.toObject ? existing.toObject() : existing);
+      const plain = existing.toObject ? existing.toObject() : existing;
+      map.set(buildLineKey(plain), plain);
     }
 
     for (const raw of incoming) {
       const normalized = await resolveItemFromDb(raw);
-      if (map.has(normalized.lineKey)) {
-        const curr = map.get(normalized.lineKey);
-        const maxStock = normalized.stock > 0 ? normalized.stock : Infinity;
-        curr.qty = Math.min(maxStock, Number(curr.qty || 1) + normalized.qty);
-        map.set(normalized.lineKey, curr);
+      const key = normalized.lineKey;
+      if (map.has(key)) {
+        const curr = map.get(key);
+        const maxStock =
+          normalized.stock !== null && normalized.stock > 0
+            ? normalized.stock
+            : Infinity;
+        const combined = Math.max(Number(curr.qty || 1), normalized.qty);
+        curr.qty = Math.min(maxStock, combined);
+        curr.stock = normalized.stock;
+        curr.price = normalized.price;
+        curr.mrp = normalized.mrp;
+        map.set(key, curr);
       } else {
-        map.set(normalized.lineKey, normalized);
+        map.set(key, normalized);
       }
     }
 
@@ -184,16 +205,35 @@ export const upsertCartItem = async (req, res) => {
     }
 
     const targetKey = String(lineKey || buildLineKey(item || {})).trim();
-    const idx = cart.items.findIndex((it) => it.lineKey === targetKey);
+    const idx = cart.items.findIndex(
+      (it) => buildLineKey(it.toObject ? it.toObject() : it) === targetKey
+    );
     const nextQty = Math.floor(Number(qty ?? item?.qty ?? 1));
 
     if (nextQty <= 0) {
       if (idx !== -1) cart.items.splice(idx, 1);
     } else if (idx !== -1) {
-      const maxStock = cart.items[idx].stock > 0 ? cart.items[idx].stock : Infinity;
-      cart.items[idx].qty = Math.min(maxStock, nextQty);
+      const existingPlain = cart.items[idx].toObject
+        ? cart.items[idx].toObject()
+        : cart.items[idx];
+      const fresh = await resolveItemFromDb({
+        ...(item || existingPlain),
+        productId: existingPlain.productId || item?.productId,
+        lineKey: targetKey,
+        qty: nextQty,
+      });
+      cart.items[idx] = {
+        ...existingPlain,
+        ...fresh,
+        lineKey: targetKey,
+        qty: fresh.qty,
+      };
     } else if (item) {
-      const normalized = await resolveItemFromDb({ ...item, lineKey: targetKey, qty: nextQty });
+      const normalized = await resolveItemFromDb({
+        ...item,
+        lineKey: targetKey,
+        qty: nextQty,
+      });
       cart.items.push(normalized);
     }
 
@@ -210,7 +250,9 @@ export const removeCartItem = async (req, res) => {
     const targetKey = String(req.body?.lineKey || "").trim();
     const cart = await Cart.findOne({ user: req.user._id });
     if (cart) {
-      cart.items = cart.items.filter((it) => it.lineKey !== targetKey);
+      cart.items = cart.items.filter(
+        (it) => buildLineKey(it.toObject ? it.toObject() : it) !== targetKey
+      );
       await cart.save();
     }
     return res.status(200).json({ ok: true, items: cart?.items || [] });
