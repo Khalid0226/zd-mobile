@@ -120,7 +120,7 @@ const ProductCard = ({ product, onAddToCart }) => {
   };
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 hover:border-orange-400 hover:shadow-lg transition-all duration-200 flex flex-col h-full overflow-hidden group">
+    <div className="bg-white rounded-lg border border-gray-200 hover:border-orange-400 hover:shadow-lg transition-all duration-200 flex flex-col h-full overflow-hidden group min-w-0">
       <Link
         to={`/product/${productId}`}
         state={{ product: normalizedProduct }}
@@ -160,7 +160,7 @@ const ProductCard = ({ product, onAddToCart }) => {
         </div>
       </Link>
 
-      <div className="p-3 sm:p-4 flex-1 flex flex-col">
+      <div className="p-2.5 sm:p-4 flex-1 flex flex-col min-w-0">
         <div>
           <span className="text-[11px] font-semibold uppercase tracking-wide text-orange-600 block">
             {brand}
@@ -206,7 +206,7 @@ const ProductCard = ({ product, onAddToCart }) => {
           </div>
         </div>
 
-        <div className="mt-auto pt-2.5">
+        <div className="mt-auto pt-2.5 min-w-0">
           <div className="flex items-baseline gap-1.5 flex-wrap">
             <span className="text-base sm:text-lg font-extrabold text-gray-900 tabular-nums">
               ₹{sellingPrice.toLocaleString("en-IN")}
@@ -219,14 +219,21 @@ const ProductCard = ({ product, onAddToCart }) => {
           </div>
 
           <p
-            className={`text-[11px] font-medium flex items-center gap-1 mt-1 whitespace-nowrap ${
+            title={
+              isOutOfStock
+                ? "Currently Out of Stock"
+                : "Free Gomtipur Store Pickup"
+            }
+            className={`text-[10px] sm:text-[11px] font-medium flex items-center gap-1 mt-1 min-w-0 ${
               isOutOfStock ? "text-red-600" : "text-emerald-700"
             }`}
           >
             <Store className="w-3 h-3 shrink-0" />
-            {isOutOfStock
-              ? "Currently Out of Stock"
-              : "Free Gomtipur Store Pickup"}
+            <span className="truncate">
+              {isOutOfStock
+                ? "Currently Out of Stock"
+                : "Free Gomtipur Pickup"}
+            </span>
           </p>
 
           {isOutOfStock ? (
