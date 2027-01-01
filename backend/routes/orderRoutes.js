@@ -6,6 +6,7 @@ import {
   getMyOrders,
   getAllOrders,
   updateOrderStatus,
+  updateOrderShipping,
 } from "../controllers/orderController.js";
 import {
   protect,
@@ -66,5 +67,11 @@ router.post(
 router.get("/my", protect, getMyOrders);
 router.get("/", protect, adminOnly, getAllOrders);
 router.patch("/:id/status", protect, updateOrderStatus);
+router.patch(
+  "/:id/shipping",
+  attachSessionUserIfPresent,
+  requireAuthenticatedUser,
+  updateOrderShipping
+);
 
 export default router;

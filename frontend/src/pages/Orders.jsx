@@ -22,6 +22,7 @@ import {
   Copy,
   Check,
   Lock,
+  Pencil,
 } from "lucide-react";
 import api from "../api/axios";
 
@@ -71,6 +72,8 @@ const NON_CANCELLABLE_STATUSES = new Set([
   "out for delivery",
   "out_for_delivery",
   "delivered",
+  "picked up",
+  "picked_up",
   "cancelled",
   "canceled",
 ]);
@@ -79,6 +82,8 @@ const canCustomerCancelOrder = (status) => {
   const normalized = String(status || "").trim().toLowerCase();
   return !NON_CANCELLABLE_STATUSES.has(normalized);
 };
+
+const canEditOrderShipping = (status) => canCustomerCancelOrder(status);
 
 const isOnlinePaidOrder = (order = {}) => {
   const method = String(order?.paymentMethod || "").trim().toLowerCase();
@@ -105,8 +110,7 @@ const isOnlinePaidOrder = (order = {}) => {
 
   return (
     hasRazorpayIds ||
-    (isOnlineMethod &&
-      ["paid", "refunded", "pending"].includes(status)) ||
+    (isOnlineMethod && ["paid", "refunded", "pending"].includes(status)) ||
     status === "paid" ||
     status === "refunded"
   );
@@ -356,10 +360,7 @@ const normalizeOrder = (raw, idx = 0) => {
     )
   );
 
-  const subtotal = Math.max(
-    0,
-    toSafeNumber(raw?.subtotal, computedTotal)
-  );
+  const subtotal = Math.max(0, toSafeNumber(raw?.subtotal, computedTotal));
   const couponDiscount = Math.max(0, toSafeNumber(raw?.couponDiscount, 0));
   const prepaidDiscount = Math.max(0, toSafeNumber(raw?.prepaidDiscount, 0));
   const discountedSubtotal = Math.max(
@@ -411,7 +412,13 @@ const normalizeOrder = (raw, idx = 0) => {
     id,
     dbId,
     fulfillmentMode: mode,
+    customerPhone: String(raw?.customerPhone || "").trim(),
+    address: String(raw?.address || "").trim(),
     landmark: String(raw?.landmark || "").trim(),
+    pincode: String(raw?.pincode || "").trim(),
+    deliveryPlace: String(raw?.deliveryPlace || "").trim(),
+    deliveryZone: String(raw?.deliveryZone || "").trim(),
+    orderNote: String(raw?.orderNote || "").trim(),
     pickupSlot: String(raw?.pickupSlot || "").trim(),
     items,
     subtotal,
@@ -455,12 +462,29 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
   const [copiedTrackingId, setCopiedTrackingId] = useState("");
   const [invoiceOrder, setInvoiceOrder] = useState(null);
 
+  // Cancel modal state
   const [cancelTargetOrder, setCancelTargetOrder] = useState(null);
   const [selectedReason, setSelectedReason] = useState(CANCEL_REASONS[0]);
   const [customReason, setCustomReason] = useState("");
   const [reasonError, setReasonError] = useState("");
   const [submittingCancel, setSubmittingCancel] = useState(false);
   const [pendingCancelPayload, setPendingCancelPayload] = useState(null);
+
+  // Edit shipping modal state
+  const [editTargetOrder, setEditTargetOrder] = useState(null);
+  const [shippingForm, setShippingForm] = useState({
+    customerPhone: "",
+    address: "",
+    landmark: "",
+    pincode: "",
+    deliveryPlace: "",
+    deliveryZone: "",
+    pickupSlot: "",
+    orderNote: "",
+  });
+  const [shippingError, setShippingError] = useState("");
+  const [shippingSuccess, setShippingSuccess] = useState("");
+  const [submittingShipping, setSubmittingShipping] = useState(false);
 
   const fetchMyOrders = useCallback(async () => {
     setLoading(true);
@@ -492,13 +516,20 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
   }, [fetchMyOrders]);
 
   useEffect(() => {
-    if (!cancelTargetOrder && !pendingCancelPayload && !invoiceOrder) return;
+    if (
+      !cancelTargetOrder &&
+      !pendingCancelPayload &&
+      !invoiceOrder &&
+      !editTargetOrder
+    ) {
+      return;
+    }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [cancelTargetOrder, pendingCancelPayload, invoiceOrder]);
+  }, [cancelTargetOrder, pendingCancelPayload, invoiceOrder, editTargetOrder]);
 
   const mergedOrders = useMemo(() => {
     if (isUnauthorized) return [];
@@ -650,6 +681,134 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
     setCustomReason("");
   };
 
+  const openEditShippingModal = (order) => {
+    if (!canEditOrderShipping(order?.status)) return;
+    setEditTargetOrder(order);
+    setShippingForm({
+      customerPhone: String(order?.customerPhone || "").trim(),
+      address: String(order?.address || "").trim(),
+      landmark: String(order?.landmark || "").trim(),
+      pincode: String(order?.pincode || "").trim(),
+      deliveryPlace: String(order?.deliveryPlace || "").trim(),
+      deliveryZone: String(order?.deliveryZone || "").trim(),
+      pickupSlot: String(order?.pickupSlot || "").trim(),
+      orderNote: String(order?.orderNote || "").trim(),
+    });
+    setShippingError("");
+    setShippingSuccess("");
+  };
+
+  const closeEditShippingModal = () => {
+    if (submittingShipping) return;
+    setEditTargetOrder(null);
+    setShippingError("");
+    setShippingSuccess("");
+  };
+
+  const handleSaveShipping = async (e) => {
+    e.preventDefault();
+    if (!editTargetOrder || submittingShipping) return;
+
+    if (!canEditOrderShipping(editTargetOrder.status)) {
+      setShippingError(
+        `This order is already "${editTargetOrder.status}" and shipping details can no longer be changed.`
+      );
+      return;
+    }
+
+    const cleanPhone = String(shippingForm.customerPhone || "").replace(
+      /\D/g,
+      ""
+    );
+    if (cleanPhone.length < 10 || cleanPhone.length > 13) {
+      setShippingError("Please enter a valid 10-digit phone number.");
+      return;
+    }
+
+    const isPickup = editTargetOrder.fulfillmentMode === "pickup";
+    const payload = {
+      customerPhone: cleanPhone,
+      orderNote: String(shippingForm.orderNote || "").trim(),
+    };
+
+    if (isPickup) {
+      payload.pickupSlot = String(shippingForm.pickupSlot || "").trim();
+    } else {
+      const cleanAddress = String(shippingForm.address || "").trim();
+      if (!cleanAddress) {
+        setShippingError("Delivery address cannot be empty.");
+        return;
+      }
+      const cleanPin = String(shippingForm.pincode || "")
+        .replace(/\D/g, "")
+        .slice(0, 6);
+      if (cleanPin && !/^[1-9]\d{5}$/.test(cleanPin)) {
+        setShippingError("Please enter a valid 6-digit pincode.");
+        return;
+      }
+      payload.address = cleanAddress;
+      payload.landmark = String(shippingForm.landmark || "").trim();
+      if (cleanPin) {
+        payload.pincode = cleanPin;
+      }
+      payload.deliveryPlace = String(shippingForm.deliveryPlace || "").trim();
+      payload.deliveryZone = String(shippingForm.deliveryZone || "").trim();
+    }
+
+    const targetId = editTargetOrder.dbId || editTargetOrder.id;
+    setSubmittingShipping(true);
+    setShippingError("");
+    setShippingSuccess("");
+
+    try {
+      const { data } = await api.patch(`/orders/${targetId}/shipping`, payload);
+      const updatedRaw = data?.order;
+
+      setBackendOrders((prev) =>
+        prev.map((item) => {
+          const isMatch =
+            item.id === editTargetOrder.id ||
+            (editTargetOrder.dbId && item.dbId === editTargetOrder.dbId);
+          if (!isMatch) return item;
+          if (updatedRaw) {
+            return normalizeOrder(updatedRaw);
+          }
+          return {
+            ...item,
+            customerPhone: payload.customerPhone,
+            orderNote: payload.orderNote,
+            ...(isPickup
+              ? { pickupSlot: payload.pickupSlot }
+              : {
+                  address: payload.address,
+                  landmark: payload.landmark,
+                  pincode: payload.pincode || item.pincode,
+                  deliveryPlace: payload.deliveryPlace,
+                  deliveryZone: payload.deliveryZone,
+                }),
+          };
+        })
+      );
+
+      if (typeof onRefreshOrders === "function") {
+        onRefreshOrders();
+      }
+
+      setShippingSuccess("Shipping details updated successfully.");
+      setTimeout(() => {
+        setEditTargetOrder(null);
+        setShippingSuccess("");
+      }, 650);
+    } catch (err) {
+      setShippingError(
+        err?.response?.data?.message ||
+          "Unable to update shipping details. Please try again."
+      );
+    } finally {
+      setSubmittingShipping(false);
+    }
+  };
+
   const handlePrepareCancel = (e) => {
     e.preventDefault();
     if (!cancelTargetOrder) return;
@@ -743,7 +902,9 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
 
   const invoiceMeta = useMemo(() => {
     if (!invoiceOrder) return null;
-    const rawItems = Array.isArray(invoiceOrder.items) ? invoiceOrder.items : [];
+    const rawItems = Array.isArray(invoiceOrder.items)
+      ? invoiceOrder.items
+      : [];
     const rows = rawItems.map((item, idx) => {
       const qty = Math.max(1, toSafeNumber(item.qty, 1));
       const price = Math.max(0, toSafeNumber(item.price, 0));
@@ -1060,6 +1221,8 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
               const isDelivered = statusLower === "delivered";
               const isOutForDelivery = statusLower === "out for delivery";
               const canCancel = canCustomerCancelOrder(order.status);
+              const canEditShipping = canEditOrderShipping(order.status);
+              const isPickup = order.fulfillmentMode === "pickup";
               const showOnlineRefundNotice = isOnlinePaidOrder(order);
               const activeStepIndex = getActiveStepIndex(order.status);
               const hasTracking = Boolean(order.trackingNumber);
@@ -1245,7 +1408,10 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                             <button
                               type="button"
                               onClick={() =>
-                                handleCopyTracking(order.id, order.trackingNumber)
+                                handleCopyTracking(
+                                  order.id,
+                                  order.trackingNumber
+                                )
                               }
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-[11px] font-bold text-gray-800 transition cursor-pointer"
                             >
@@ -1317,8 +1483,8 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                                 )}
                                 <p className="text-[11px] text-gray-500 mt-0.5">
                                   Unit Price: ₹
-                                  {unitPrice.toLocaleString("en-IN")} &bull; Qty:{" "}
-                                  <strong>{qty}</strong>
+                                  {unitPrice.toLocaleString("en-IN")} &bull;
+                                  Qty: <strong>{qty}</strong>
                                 </p>
                               </div>
 
@@ -1339,7 +1505,7 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                     <div className="lg:col-span-4 bg-orange-50/50 border border-orange-200/70 rounded-xl p-4 space-y-3 text-xs text-gray-700">
                       <div className="flex items-center justify-between border-b border-orange-200/60 pb-2">
                         <div className="flex items-center gap-2 font-extrabold text-gray-900">
-                          {order.fulfillmentMode === "pickup" ? (
+                          {isPickup ? (
                             <>
                               <Store className="w-4 h-4 text-orange-600" />
                               <span>
@@ -1361,24 +1527,32 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                         <div className="space-y-0.5">
                           <span>
                             {order.address}
-                            {order.fulfillmentMode === "delivery" &&
+                            {!isPickup &&
                             order.pincode &&
                             !String(order.address || "").includes(order.pincode)
                               ? ` (PIN: ${order.pincode})`
                               : ""}
                           </span>
-                          {order.fulfillmentMode === "delivery" &&
-                            order.landmark && (
-                              <p className="text-[11px] text-gray-600">
-                                <strong>Landmark:</strong> {order.landmark}
-                              </p>
-                            )}
-                          {order.fulfillmentMode === "pickup" &&
-                            order.pickupSlot && (
-                              <p className="text-[11px] text-gray-600">
-                                <strong>Slot:</strong> {order.pickupSlot}
-                              </p>
-                            )}
+                          {!isPickup && order.landmark && (
+                            <p className="text-[11px] text-gray-600">
+                              <strong>Landmark:</strong> {order.landmark}
+                            </p>
+                          )}
+                          {!isPickup && order.deliveryPlace && (
+                            <p className="text-[11px] text-gray-600">
+                              <strong>Place:</strong> {order.deliveryPlace}
+                            </p>
+                          )}
+                          {!isPickup && order.deliveryZone && (
+                            <p className="text-[11px] text-gray-600">
+                              <strong>Zone:</strong> {order.deliveryZone}
+                            </p>
+                          )}
+                          {isPickup && order.pickupSlot && (
+                            <p className="text-[11px] text-gray-600">
+                              <strong>Slot:</strong> {order.pickupSlot}
+                            </p>
+                          )}
                         </div>
                       </div>
 
@@ -1434,9 +1608,10 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       {toSafeNumber(order.prepaidDiscount, 0) > 0 && (
                         <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
                           Prepaid Discount: ₹
-                          {toSafeNumber(order.prepaidDiscount, 0).toLocaleString(
-                            "en-IN"
-                          )}
+                          {toSafeNumber(
+                            order.prepaidDiscount,
+                            0
+                          ).toLocaleString("en-IN")}
                         </div>
                       )}
 
@@ -1477,8 +1652,9 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                                 Online Refund Timeline
                               </strong>
                               <span>
-                                {String(order.paymentStatus || "").toLowerCase() ===
-                                "refunded"
+                                {String(
+                                  order.paymentStatus || ""
+                                ).toLowerCase() === "refunded"
                                   ? "Refund has been initiated via Razorpay and is typically credited within 5–7 working days."
                                   : "For cancelled online payments, refunds (once initiated) typically take 5–7 working days to credit to your original payment method."}
                               </span>
@@ -1488,7 +1664,27 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       )}
 
                       {!isCancelled && !isDelivered && (
-                        <div className="pt-1 space-y-1.5">
+                        <div className="pt-1 space-y-2">
+                          <button
+                            type="button"
+                            disabled={!canEditShipping}
+                            onClick={() => openEditShippingModal(order)}
+                            className={`w-full py-2 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                              canEditShipping
+                                ? "border border-orange-300 bg-white text-orange-700 hover:bg-orange-100/70 cursor-pointer"
+                                : "border border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed opacity-80"
+                            }`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>
+                              {canEditShipping
+                                ? isPickup
+                                  ? "Edit Phone / Pickup Slot"
+                                  : "Edit Address / Phone"
+                                : `Shipping Locked (${order.status})`}
+                            </span>
+                          </button>
+
                           <button
                             type="button"
                             disabled={!canCancel}
@@ -1503,10 +1699,11 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                               ? "Cancel Order"
                               : `Cannot Cancel (${order.status})`}
                           </button>
+
                           {!canCancel && (
                             <p className="text-[11px] text-gray-500 text-center">
                               This order is {order.status} and can no longer be
-                              cancelled.
+                              edited or cancelled.
                             </p>
                           )}
                         </div>
@@ -1519,6 +1716,242 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
           </div>
         )}
       </div>
+
+      {/* Edit Address / Phone Modal */}
+      {editTargetOrder && (
+        <div
+          onClick={closeEditShippingModal}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5"
+        >
+          <form
+            onSubmit={handleSaveShipping}
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-lg max-h-[90vh] rounded-2xl border border-gray-200 shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <h2 className="text-sm sm:text-base font-black">
+                  {editTargetOrder.fulfillmentMode === "pickup"
+                    ? "Edit Phone / Pickup Details"
+                    : "Edit Address / Phone"}{" "}
+                  #{editTargetOrder.id}
+                </h2>
+                <p className="text-[11px] text-slate-300 mt-0.5">
+                  Updates are allowed only before your order is shipped
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeEditShippingModal}
+                disabled={submittingShipping}
+                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                aria-label="Close edit shipping modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1 text-xs sm:text-sm">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-gray-800">
+                  Phone Number *
+                </label>
+                <input
+                  type="tel"
+                  required
+                  value={shippingForm.customerPhone}
+                  onChange={(e) =>
+                    setShippingForm((prev) => ({
+                      ...prev,
+                      customerPhone: e.target.value,
+                    }))
+                  }
+                  placeholder="Enter 10-digit mobile number"
+                  className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs sm:text-sm text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                />
+              </div>
+
+              {editTargetOrder.fulfillmentMode === "pickup" ? (
+                <>
+                  <div className="rounded-xl bg-orange-50/70 border border-orange-200 p-3 text-[11px] text-orange-900">
+                    Store pickup branch address cannot be changed online. To
+                    switch pickup branch, please contact support.
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-gray-800">
+                      Pickup Slot
+                    </label>
+                    <input
+                      type="text"
+                      value={shippingForm.pickupSlot}
+                      onChange={(e) =>
+                        setShippingForm((prev) => ({
+                          ...prev,
+                          pickupSlot: e.target.value,
+                        }))
+                      }
+                      placeholder="e.g. Today 4 PM - 7 PM"
+                      className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs sm:text-sm text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-gray-800">
+                      Delivery Address *
+                    </label>
+                    <textarea
+                      rows={3}
+                      required
+                      value={shippingForm.address}
+                      onChange={(e) =>
+                        setShippingForm((prev) => ({
+                          ...prev,
+                          address: e.target.value,
+                        }))
+                      }
+                      placeholder="House/Flat No., Society, Street, Area"
+                      className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs sm:text-sm text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-gray-800">
+                        Landmark
+                      </label>
+                      <input
+                        type="text"
+                        value={shippingForm.landmark}
+                        onChange={(e) =>
+                          setShippingForm((prev) => ({
+                            ...prev,
+                            landmark: e.target.value,
+                          }))
+                        }
+                        placeholder="Near masjid, school, circle..."
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs sm:text-sm text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-gray-800">
+                        Pincode
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={shippingForm.pincode}
+                        onChange={(e) =>
+                          setShippingForm((prev) => ({
+                            ...prev,
+                            pincode: e.target.value
+                              .replace(/\D/g, "")
+                              .slice(0, 6),
+                          }))
+                        }
+                        placeholder="e.g. 380021"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs sm:text-sm text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-gray-800">
+                        Delivery Place / City
+                      </label>
+                      <input
+                        type="text"
+                        value={shippingForm.deliveryPlace}
+                        onChange={(e) =>
+                          setShippingForm((prev) => ({
+                            ...prev,
+                            deliveryPlace: e.target.value,
+                          }))
+                        }
+                        placeholder="e.g. Ahmedabad"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs sm:text-sm text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block text-xs font-bold text-gray-800">
+                        Delivery Zone / State
+                      </label>
+                      <input
+                        type="text"
+                        value={shippingForm.deliveryZone}
+                        onChange={(e) =>
+                          setShippingForm((prev) => ({
+                            ...prev,
+                            deliveryZone: e.target.value,
+                          }))
+                        }
+                        placeholder="e.g. Gujarat"
+                        className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs sm:text-sm text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-gray-800">
+                  Order Note
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={shippingForm.orderNote}
+                  onChange={(e) =>
+                    setShippingForm((prev) => ({
+                      ...prev,
+                      orderNote: e.target.value,
+                    }))
+                  }
+                  placeholder="Optional delivery instructions..."
+                  className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs sm:text-sm text-gray-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20"
+                />
+              </div>
+
+              {shippingError && (
+                <div className="flex items-center gap-2 text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{shippingError}</span>
+                </div>
+              )}
+
+              {shippingSuccess && (
+                <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{shippingSuccess}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={closeEditShippingModal}
+                disabled={submittingShipping}
+                className="px-4 py-2 rounded-xl border border-gray-300 bg-white hover:bg-gray-100 text-xs sm:text-sm font-bold text-gray-700 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submittingShipping}
+                className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white text-xs sm:text-sm font-bold transition cursor-pointer"
+              >
+                {submittingShipping ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {invoiceOrder &&
         invoiceMeta &&
@@ -1636,7 +2069,9 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       >
                         <div className="text-[11px]">Consignee (Ship to)</div>
                         <div className="font-bold">
-                          {String(invoiceOrder.customerName || "-").toUpperCase()}
+                          {String(
+                            invoiceOrder.customerName || "-"
+                          ).toUpperCase()}
                         </div>
                         <div>{invoiceOrder.customerPhone || ""}</div>
                         {invoiceMeta.addressLines.map((ln) => (
@@ -1657,7 +2092,9 @@ const Orders = ({ orders = [], onReorder, onCancelOrder, onRefreshOrders }) => {
                       >
                         <div className="text-[11px]">Buyer (Bill to)</div>
                         <div className="font-bold">
-                          {String(invoiceOrder.customerName || "-").toUpperCase()}
+                          {String(
+                            invoiceOrder.customerName || "-"
+                          ).toUpperCase()}
                         </div>
                         <div>{invoiceOrder.customerPhone || ""}</div>
                         {invoiceMeta.addressLines.map((ln) => (

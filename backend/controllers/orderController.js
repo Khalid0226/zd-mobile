@@ -1968,3 +1968,155 @@ export const updateOrderStatus = async (req, res) => {
     });
   }
 };
+
+
+
+// PATCH /api/orders/:id/shipping (Customer only - only before Shipped)
+export const updateOrderShipping = async (req, res) => {
+  try {
+    const orderIdParam = String(req.params.id || "").trim();
+    const order =
+      (mongoose.Types.ObjectId.isValid(orderIdParam) &&
+        (await Order.findById(orderIdParam))) ||
+      (await Order.findOne({ orderNumber: orderIdParam }));
+
+    if (!order) {
+      return res.status(404).json({
+        ok: false,
+        message: `Order not found (${orderIdParam})`,
+      });
+    }
+
+    const role = String(req.user?.role || "").toLowerCase();
+    if (role === "admin") {
+      return res.status(403).json({
+        ok: false,
+        message: "Admins are not allowed to modify customer shipping details",
+      });
+    }
+
+    const orderPhoneDigits = normalizePhone(order.customerPhone);
+    const userPhoneDigits = normalizePhone(req.user?.phone);
+    const isOwner =
+      (order.user &&
+        req.user?._id &&
+        String(order.user) === String(req.user._id)) ||
+      (orderPhoneDigits.length >= 10 &&
+        userPhoneDigits.length >= 10 &&
+        orderPhoneDigits.slice(-10) === userPhoneDigits.slice(-10));
+
+    if (!isOwner) {
+      return res.status(403).json({
+        ok: false,
+        message: "You are not authorized to update this order's shipping details",
+      });
+    }
+
+    const currentStatusLower = String(order.status || "").toLowerCase().trim();
+    if (NON_CANCELLABLE_FOR_CUSTOMER.has(currentStatusLower)) {
+      return res.status(400).json({
+        ok: false,
+        message: `Order is already "${order.status}" and shipping details cannot be changed.`,
+      });
+    }
+
+    const {
+      customerPhone,
+      address,
+      landmark,
+      pincode,
+      deliveryPlace,
+      deliveryZone,
+      orderNote,
+      pickupSlot,
+    } = req.body || {};
+
+    let hasAnyChange = false;
+
+    if (customerPhone !== undefined) {
+      const cleanPhone = normalizePhone(customerPhone);
+      if (cleanPhone.length < 10 || cleanPhone.length > 13) {
+        return res.status(400).json({
+          ok: false,
+          message: "Please enter a valid 10-digit phone number.",
+        });
+      }
+      order.customerPhone = cleanPhone;
+      hasAnyChange = true;
+    }
+
+    if (orderNote !== undefined) {
+      order.orderNote = String(orderNote).trim().slice(0, 500);
+      hasAnyChange = true;
+    }
+
+    const isPickupOrder = order.fulfillmentMode === "pickup";
+
+    if (isPickupOrder) {
+      if (pickupSlot !== undefined) {
+        order.pickupSlot = String(pickupSlot).trim();
+        hasAnyChange = true;
+      }
+    } else {
+      if (address !== undefined) {
+        const cleanAddress = String(address).trim();
+        if (!cleanAddress) {
+          return res.status(400).json({
+            ok: false,
+            message: "Delivery address cannot be empty.",
+          });
+        }
+        order.address = cleanAddress;
+        hasAnyChange = true;
+      }
+
+      if (landmark !== undefined) {
+        order.landmark = String(landmark).trim();
+        hasAnyChange = true;
+      }
+
+      if (pincode !== undefined && String(pincode).trim() !== "") {
+        const cleanPin = String(pincode).replace(/\D/g, "").slice(0, 6);
+        if (!/^[1-9]\d{5}$/.test(cleanPin)) {
+          return res.status(400).json({
+            ok: false,
+            message: "Please enter a valid 6-digit pincode.",
+          });
+        }
+        order.pincode = cleanPin;
+        hasAnyChange = true;
+      }
+
+      if (deliveryPlace !== undefined) {
+        order.deliveryPlace = String(deliveryPlace).trim();
+        hasAnyChange = true;
+      }
+
+      if (deliveryZone !== undefined) {
+        order.deliveryZone = String(deliveryZone).trim();
+        hasAnyChange = true;
+      }
+    }
+
+    if (!hasAnyChange) {
+      return res.status(400).json({
+        ok: false,
+        message: "No valid shipping fields provided to update.",
+      });
+    }
+
+    const updatedOrder = await order.save();
+
+    return res.status(200).json({
+      ok: true,
+      message: "Shipping details updated successfully.",
+      order: formatOrderResponse(updatedOrder),
+    });
+  } catch (error) {
+    console.error("updateOrderShipping error:", error);
+    return res.status(500).json({
+      ok: false,
+      message: error.message || "Failed to update shipping details",
+    });
+  }
+};
