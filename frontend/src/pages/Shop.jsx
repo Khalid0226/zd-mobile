@@ -54,7 +54,7 @@ const brandOptions = [
   "Vivo",
   "boAt",
   "Spigen",
-  "ZD Pro",
+  "ZD MOBILE",
 ];
 
 const normalizeText = (val = "") =>
