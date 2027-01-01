@@ -353,13 +353,15 @@ const Dashboard = () => {
 
   const handleOpenRecentOrder = useCallback(
     (ord, ordId) => {
-      const targetId = String(ord?.orderNumber || ordId || ord?._id || "").trim();
+      const targetId = String(
+        ord?.orderNumber || ordId || ord?._id || ""
+      ).trim();
       if (!targetId) {
         navigate("/admin/orders");
         return;
       }
       navigate(`/admin/orders?order=${encodeURIComponent(targetId)}`, {
-        state: { orderId: targetId, order: ord },
+        state: { orderId: targetId, openModal: true, order: ord },
       });
     },
     [navigate]
