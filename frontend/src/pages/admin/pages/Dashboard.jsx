@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   IndianRupee,
   ShoppingBag,
@@ -146,7 +146,6 @@ const extractList = (data, keys = []) => {
 };
 
 const Dashboard = () => {
-  const navigate = useNavigate();
   const initialCache = useMemo(() => readDashboardCache(), []);
   const [products, setProducts] = useState(initialCache.products);
   const [orders, setOrders] = useState(initialCache.orders);
@@ -350,22 +349,6 @@ const Dashboard = () => {
   }, [apiCustomersCount, orders]);
 
   const recentOrders = useMemo(() => orders.slice(0, 5), [orders]);
-
-  const handleOpenRecentOrder = useCallback(
-    (ord, ordId) => {
-      const targetId = String(
-        ord?.orderNumber || ordId || ord?._id || ""
-      ).trim();
-      if (!targetId) {
-        navigate("/admin/orders");
-        return;
-      }
-      navigate(`/admin/orders?order=${encodeURIComponent(targetId)}`, {
-        state: { orderId: targetId, openModal: true, order: ord },
-      });
-    },
-    [navigate]
-  );
 
   const chartSeries = useMemo(() => {
     if (orders.length === 0) {
@@ -794,7 +777,7 @@ const Dashboard = () => {
               Recent Orders (Top 5)
             </h2>
             <p className="text-xs text-gray-500">
-              Latest customer orders at a glance — click an order to open
+              Latest customer orders at a glance
             </p>
           </div>
           <Link
@@ -834,14 +817,12 @@ const Dashboard = () => {
                 : 1;
 
               return (
-                <button
+                <div
                   key={ordId}
-                  type="button"
-                  onClick={() => handleOpenRecentOrder(ord, ordId)}
-                  className="group w-full text-left py-3 px-2.5 -mx-2.5 rounded-xl hover:bg-orange-50/70 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer"
+                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
                   <div>
-                    <p className="text-sm font-extrabold text-gray-900 group-hover:text-orange-600 transition">
+                    <p className="text-sm font-extrabold text-gray-900">
                       Order #{ordId}{" "}
                       <span className="font-semibold text-gray-600">
                         &bull; {custName}
@@ -864,9 +845,8 @@ const Dashboard = () => {
                     <span className="text-sm font-black text-gray-900 min-w-[76px] text-right tabular-nums">
                       ₹{amount.toLocaleString("en-IN")}
                     </span>
-                    <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-orange-600 group-hover:translate-x-0.5 transition shrink-0" />
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>

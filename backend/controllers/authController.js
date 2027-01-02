@@ -7,8 +7,8 @@ import {
   resolveAuthenticatedUserId,
 } from "../middleware/authMiddleware.js";
 
-const DEFAULT_ADDRESS = "Gomtipur, Ahmedabad, Gujarat";
-const DEFAULT_PINCODE = "380021";
+const DEFAULT_ADDRESS = "";
+const DEFAULT_PINCODE = "";
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
 const MAX_OTP_ATTEMPTS = 5;
 
@@ -75,10 +75,8 @@ export const registerUser = async (req, res) => {
     const cleanEmail = String(email ?? "")
       .trim()
       .toLowerCase();
-    const cleanAddress =
-      String(address ?? cityArea ?? "").trim() || DEFAULT_ADDRESS;
-    const cleanPincode =
-      pincode !== undefined ? normalizePincode(pincode, "") : DEFAULT_PINCODE;
+    const cleanAddress = String(address ?? cityArea ?? "").trim();
+    const cleanPincode = normalizePincode(pincode, DEFAULT_PINCODE);
     const cleanPassword = String(password ?? "");
 
     if (!cleanName || !cleanPhone || !cleanPassword) {
@@ -95,10 +93,10 @@ export const registerUser = async (req, res) => {
       });
     }
 
-    if (cleanPincode && !/^\d{6}$/.test(cleanPincode)) {
+    if (cleanPincode && !/^[1-9]\d{5}$/.test(cleanPincode)) {
       return res.status(400).json({
         ok: false,
-        message: "Pincode must be 6 digits (e.g. 380021).",
+        message: "Please enter a valid 6-digit pincode.",
       });
     }
 
@@ -123,7 +121,7 @@ export const registerUser = async (req, res) => {
       phone: cleanPhone,
       email: cleanEmail,
       address: cleanAddress,
-      pincode: cleanPincode || DEFAULT_PINCODE,
+      pincode: cleanPincode,
       password: hashedPassword,
       role: "customer",
     });
@@ -481,12 +479,12 @@ export const updateProfile = async (req, res) => {
         ? String(email).trim().toLowerCase()
         : req.user.email || "";
     const cleanAddress =
-      String(address ?? req.user.address).trim() ||
-      req.user.address ||
-      DEFAULT_ADDRESS;
+      address !== undefined
+        ? String(address).trim()
+        : req.user.address || DEFAULT_ADDRESS;
     const cleanPincode =
       pincode !== undefined
-        ? normalizePincode(pincode, "")
+        ? normalizePincode(pincode, DEFAULT_PINCODE)
         : req.user.pincode || DEFAULT_PINCODE;
 
     if (!cleanName || !cleanPhone) {
@@ -496,10 +494,10 @@ export const updateProfile = async (req, res) => {
       });
     }
 
-    if (cleanPincode && !/^\d{6}$/.test(cleanPincode)) {
+    if (cleanPincode && !/^[1-9]\d{5}$/.test(cleanPincode)) {
       return res.status(400).json({
         ok: false,
-        message: "Pincode must be 6 digits (e.g. 380021).",
+        message: "Please enter a valid 6-digit pincode.",
       });
     }
 

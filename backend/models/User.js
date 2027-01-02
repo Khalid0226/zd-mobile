@@ -22,14 +22,14 @@ const userSchema = new mongoose.Schema(
     },
     address: {
       type: String,
-      default: "Gomtipur, Ahmedabad, Gujarat",
+      default: "",
       trim: true,
     },
     pincode: {
       type: String,
-      default: "380021",
+      default: "",
       trim: true,
-      match: [/^\d{6}$/, "Pincode must be a valid 6-digit number"],
+      match: [/^$|^[1-9]\d{5}$/, "Pincode must be a valid 6-digit number"],
     },
     password: {
       type: String,

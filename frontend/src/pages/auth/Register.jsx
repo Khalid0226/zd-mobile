@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { User, Phone, Mail, MapPin, Lock, ShieldCheck } from "lucide-react";
+import { User, Phone, Mail, MapPin, Hash, Lock, ShieldCheck } from "lucide-react";
 import api, { setStoredAuthToken } from "../../api/axios";
 
 const Register = ({ onAuthSuccess }) => {
@@ -8,10 +8,16 @@ const Register = ({ onAuthSuccess }) => {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [cityArea, setCityArea] = useState("Gomtipur, Ahmedabad");
+  const [cityArea, setCityArea] = useState("");
+  const [pincode, setPincode] = useState("");
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const handlePincodeChange = (e) => {
+    const cleanPin = e.target.value.replace(/\D/g, "").slice(0, 6);
+    setPincode(cleanPin);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -19,6 +25,11 @@ const Register = ({ onAuthSuccess }) => {
 
     if (!name.trim() || !phone.trim() || !password.trim()) {
       setErrorMsg("Full name, mobile number, and password are required.");
+      return;
+    }
+
+    if (pincode && !/^[1-9]\d{5}$/.test(pincode)) {
+      setErrorMsg("Please enter a valid 6-digit pincode.");
       return;
     }
 
@@ -33,7 +44,8 @@ const Register = ({ onAuthSuccess }) => {
         name: name.trim(),
         phone: phone.trim(),
         email: email.trim(),
-        address: cityArea.trim() || "Gomtipur, Ahmedabad, Gujarat",
+        address: cityArea.trim(),
+        pincode: pincode.trim(),
         password,
       });
 
@@ -45,7 +57,8 @@ const Register = ({ onAuthSuccess }) => {
       navigate("/shop");
     } catch (err) {
       setErrorMsg(
-        err.response?.data?.message || "Unable to create account. Please try again."
+        err.response?.data?.message ||
+          "Unable to create account. Please try again."
       );
     } finally {
       setLoading(false);
@@ -65,7 +78,7 @@ const Register = ({ onAuthSuccess }) => {
             Create Customer Account
           </h1>
           <p className="text-xs text-gray-400">
-            Join for fast checkout, Gomtipur pickup, and order tracking
+            Join for fast checkout, All-India delivery, and order tracking
           </p>
         </div>
 
@@ -120,7 +133,7 @@ const Register = ({ onAuthSuccess }) => {
 
           <div>
             <label className="block text-xs font-bold text-gray-700 mb-1">
-              Area / Address in Ahmedabad
+              Area / City / Address
             </label>
             <div className="relative">
               <MapPin className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -128,7 +141,25 @@ const Register = ({ onAuthSuccess }) => {
                 type="text"
                 value={cityArea}
                 onChange={(e) => setCityArea(e.target.value)}
-                placeholder="Gomtipur, Ahmedabad"
+                placeholder="e.g. Gomtipur, Ahmedabad / Mumbai"
+                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-orange-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-gray-700 mb-1">
+              Pincode
+            </label>
+            <div className="relative">
+              <Hash className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={pincode}
+                onChange={handlePincodeChange}
+                placeholder="Enter 6-digit pincode (e.g. 380021)"
                 className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-orange-500"
               />
             </div>
